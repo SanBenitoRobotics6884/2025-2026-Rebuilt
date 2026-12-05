@@ -98,9 +98,10 @@ final class IntakeSim {
 
   private void pushSensors() {
     double position = position();
-    // CANdi default config: a sensor is "closed" when its input is not floating.
-    m_candi.setS1State(position <= 0.0 ? S1StateValue.Low : S1StateValue.Floating);
-    m_candi.setS2State(position >= kTravelRotations ? S2StateValue.Low : S2StateValue.Floating);
+    // Like the real sensors: driven High when triggered, Low otherwise. IntakeSubsystem sets the
+    // CANdi to treat High as closed.
+    m_candi.setS1State(position <= 0.0 ? S1StateValue.High : S1StateValue.Low);
+    m_candi.setS2State(position >= kTravelRotations ? S2StateValue.High : S2StateValue.Low);
   }
 
   /** One screw: motor model, its Talon's sim state, and where it physically is. */

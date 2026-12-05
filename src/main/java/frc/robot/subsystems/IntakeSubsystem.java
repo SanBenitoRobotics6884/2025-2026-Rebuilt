@@ -9,6 +9,7 @@ import static frc.robot.Constants.Constants.Intake.*;
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusCode;
 import com.ctre.phoenix6.StatusSignal;
+import com.ctre.phoenix6.configs.CANdiConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.controls.PositionVoltage;
@@ -17,6 +18,8 @@ import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
+import com.ctre.phoenix6.signals.S1StateValue;
+import com.ctre.phoenix6.signals.S2StateValue;
 
 import edu.wpi.first.units.measure.Angle;
 import edu.wpi.first.wpilibj.DriverStation;
@@ -35,13 +38,17 @@ public class IntakeSubsystem extends SubsystemBase {
   private final TalonFX m_storageRoller = new TalonFX(kStorageRollerId);
 
   /**
-   * CANdi with the two extension limit sensors. S1 is fully retracted, S2 is fully extended. If a
-   * sensor reads backwards on the dashboard, set {@code S1CloseState} / {@code S2CloseState} in a
-   * {@code CANdiConfiguration} and apply it in the constructor.
+   * CANdi with the two extension limit sensors. S1 is fully retracted, S2 is fully extended. The
+   * sensors drive their input High when triggered and Low otherwise, so the constructor sets both
+   * inputs to count as closed only when High (CTRE's default counts any non-floating level, Low
+   * included, as closed). If a sensor ever reads backwards, change kS1CloseState / kS2CloseState.
    */
   private final CANdi m_candi = new CANdi(kCandiId);
   private final StatusSignal<Boolean> m_retractedSignal = m_candi.getS1Closed();
   private final StatusSignal<Boolean> m_extendedSignal = m_candi.getS2Closed();
+  /** Raw pin levels (High / Low / Floating), shown on the dashboard for wiring checks. */
+  private final StatusSignal<S1StateValue> m_s1StateSignal = m_candi.getS1State();
+  private final StatusSignal<S2StateValue> m_s2StateSignal = m_candi.getS2State();
   private final StatusSignal<Angle> m_leftPosSignal = m_leftScrew.getPosition();
   private final StatusSignal<Angle> m_rightPosSignal = m_rightScrew.getPosition();
 
@@ -91,6 +98,7 @@ public class IntakeSubsystem extends SubsystemBase {
         kRightScrewAlignment == MotorAlignmentValue.Opposed ? flip(kLeftScrewInverted) : kLeftScrewInverted;
     configureScrew(m_leftScrew, kLeftScrewInverted);
     configureScrew(m_rightScrew, rightInverted);
+    configureCandi();
 
     // Fresh readings for every sync check.
     BaseStatusSignal.setUpdateFrequencyForAll(
@@ -255,6 +263,8 @@ public class IntakeSubsystem extends SubsystemBase {
     SmartDashboard.putBoolean("Intake/RetractedLimit", m_retracted);
     SmartDashboard.putBoolean("Intake/ExtendedLimit", m_extended);
     SmartDashboard.putBoolean("Intake/SensorsOK", m_sensorsOk);
+    SmartDashboard.putString("Intake/S1Pin", m_s1StateSignal.refresh().getValue().toString());
+    SmartDashboard.putString("Intake/S2Pin", m_s2StateSignal.refresh().getValue().toString());
     SmartDashboard.putBoolean("Intake/RestoreAfterShot", m_restoreExtensionAfterShot);
   }
 
@@ -459,6 +469,20 @@ public class IntakeSubsystem extends SubsystemBase {
     if (!status.isOK()) {
       DriverStation.reportError(
           "Intake screw TalonFX " + screw.getDeviceID() + " was not configured: " + status, false);
+    }
+  }
+
+  /** Tell the CANdi which input level means "sensor triggered". See the m_candi comment. */
+  private void configureCandi() {
+    var config = new CANdiConfiguration();
+    config.DigitalInputs.S1CloseState = kS1CloseState;
+    config.DigitalInputs.S2CloseState = kS2CloseState;
+    StatusCode status = m_candi.getConfigurator().apply(config);
+    if (!status.isOK()) {
+      DriverStation.reportError(
+          "Intake CANdi " + kCandiId + " was not configured, so its limit sensors may read as"
+              + " always triggered: " + status,
+          false);
     }
   }
 

@@ -6,6 +6,8 @@ package frc.robot.Constants;
 
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
+import com.ctre.phoenix6.signals.S1CloseStateValue;
+import com.ctre.phoenix6.signals.S2CloseStateValue;
 
 import edu.wpi.first.apriltag.AprilTagFieldLayout;
 import edu.wpi.first.apriltag.AprilTagFields;
@@ -163,6 +165,14 @@ public final class Constants {
 
     /** CAN ID of the CANdi with the extension limit sensors, on the roboRIO CAN bus. */
     public static final int kCandiId = 11;
+
+    /**
+     * Input level that means each limit sensor is triggered. Ours drive High when triggered and
+     * Low otherwise (checked in Phoenix Tuner X). CTRE's default, CloseWhenNotFloating, would read
+     * Low as triggered too, so both sensors would always look closed.
+     */
+    public static final S1CloseStateValue kS1CloseState = S1CloseStateValue.CloseWhenHigh;
+    public static final S2CloseStateValue kS2CloseState = S2CloseStateValue.CloseWhenHigh;
 
     /** Duty cycle for the intake roller. Negative pulls a game piece in. */
     public static final double kIntakeSpeed = -0.4;
