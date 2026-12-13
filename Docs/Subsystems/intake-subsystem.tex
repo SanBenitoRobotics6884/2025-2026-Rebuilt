@@ -1,0 +1,820 @@
+% The Intake Subsystem -- a guide for students
+% Build: latexmk -pdf intake-subsystem.tex   (then latexmk -c to remove build files)
+
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{amsmath}
+\usepackage[table]{xcolor}
+\usepackage{titlesec}
+\usepackage[most]{tcolorbox}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{automata, positioning, arrows.meta, shapes.geometric, calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[colorlinks=true,linkcolor=accent,urlcolor=blue]{hyperref}
+
+\definecolor{accent}{HTML}{1F4E79}
+\definecolor{notebg}{HTML}{FFF4D6}
+\definecolor{noteframe}{HTML}{C98A00}
+\definecolor{ideabg}{HTML}{E8F1FA}
+\definecolor{codebg}{HTML}{F6F6F6}
+\definecolor{codecomment}{HTML}{5A7A3A}
+\definecolor{codekeyword}{HTML}{1F4E79}
+\definecolor{restc}{HTML}{DDEBF7}
+\definecolor{movec}{HTML}{E2F0D9}
+\definecolor{alignc}{HTML}{FFF2CC}
+\definecolor{faultc}{HTML}{F8D7D7}
+
+% A yellow box for warnings and "watch out" notes.
+\newtcolorbox{note}[1]{enhanced, breakable, colback=notebg, colframe=noteframe,
+  boxrule=0.8pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt,
+  fonttitle=\bfseries, title={#1}}
+% A blue box for the big ideas.
+\newtcolorbox{idea}[1]{enhanced, breakable, colback=ideabg, colframe=accent,
+  boxrule=0.8pt, arc=2pt, left=6pt, right=6pt, top=4pt, bottom=4pt,
+  fonttitle=\bfseries, title={#1}}
+
+\titleformat{\section}{\Large\bfseries\color{accent}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{accent}}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{18pt}{6pt}
+\titlespacing*{\subsection}{0pt}{12pt}{4pt}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\setlength{\emergencystretch}{3em}  % Lets lines with long \code{...} words wrap.
+\renewcommand{\arraystretch}{1.25}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+\setlist{itemsep=2pt, topsep=3pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\state}[1]{\textsf{\textbf{#1}}}
+
+\lstset{
+  language=Java,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{codekeyword}\bfseries,
+  commentstyle=\color{codecomment}\itshape,
+  backgroundcolor=\color{codebg},
+  frame=single, rulecolor=\color{black!20},
+  columns=fullflexible, keepspaces=true,
+  showstringspaces=false,
+  xleftmargin=4pt, xrightmargin=4pt,
+  aboveskip=6pt, belowskip=6pt,
+}
+
+\begin{document}
+
+{\LARGE\bfseries\color{accent} The Intake Subsystem}\\[4pt]
+{\large How the intake code works, and what a state machine is}\\[4pt]
+{\small Team 6884 \quad$\cdot$\quad 13 December 2026 \quad$\cdot$\quad Branch
+\texttt{quadecnm/intake\_sensors\_test}}
+
+\vspace{6pt}
+This guide explains how the robot moves the intake in and out. Read it before changing
+\code{IntakeSubsystem.java}, \code{ExtensionStateMachine.java} or \code{ScrewSync.java}. You
+don't need to know what a state machine is yet: Section~\ref{sec:sm} explains it from the start.
+
+\tableofcontents
+
+%======================================================================
+\section{The hardware}
+%======================================================================
+
+The intake slides out of the robot to pick up game pieces, and slides back in to stay inside
+the frame. It is moved by \textbf{two lead screws}, one on each side.
+
+A lead screw is a long threaded rod with a nut on it. When a motor turns the rod, the nut walks
+along it, the same way a nut walks along a bolt when you spin the bolt. The intake is bolted to
+the two nuts, so turning both screws moves the intake.
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.3cm} L}
+\toprule
+\textbf{Part} & \textbf{What it does} \\
+\midrule
+Two Kraken motors (TalonFX), CAN IDs 20 and 30 &
+  Each turns one lead screw directly (no gearbox). In the code, motor 20 is called
+  ``left'' and motor 30 is called ``right''. (Physically, 20 is the front-right screw and 30
+  the front-left one. The names are only names.) \\
+Lead screws &
+  5 turns per inch: one motor rotation moves the intake 0.2 inches. \\
+CANdi, CAN ID 11 &
+  A small CTRE board that reads two sensors and reports them over CAN. \\
+Sensor S1 &
+  Triggers when the intake is \textbf{fully retracted} (all the way in). \\
+Sensor S2 &
+  Triggers when the intake is \textbf{fully extended} (all the way out). \\
+Intake roller &
+  Spins wheels on the front of the intake to pull game pieces in. \\
+Storage roller &
+  Moves game pieces inside the robot. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+From S1 to S2 is 11.75 inches, which is $11.75 \times 5 = 58.75$ motor rotations. The motors
+move the intake at 15 rotations per second, so a full move takes about $58.75 / 15 \approx 3.9$
+seconds.
+
+\subsection{Why this is harder than it looks}
+
+There are three problems the code has to solve.
+
+\begin{enumerate}
+  \item \textbf{The two screws must turn together.} If one screw gets ahead of the other, the
+    intake twists sideways and jams (think of a drawer that sticks when you pull it from one
+    corner). So the code can't just turn both motors on and hope. It has to watch both screws
+    and keep them level.
+  \item \textbf{The robot doesn't know where the intake is when it turns on.} The motor
+    encoders count rotations, but they start counting from 0 at power-up, wherever the intake
+    happens to be. If the robot was turned off with the intake halfway out, ``0'' means
+    halfway out.
+  \item \textbf{Things go wrong.} A screw can jam, a motor can fail, a sensor can break. The
+    code must notice and stop before it damages anything.
+\end{enumerate}
+
+%======================================================================
+\section{How the code is organized}
+%======================================================================
+
+The intake code is split into three classes. Each one has one job.
+
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, thick, align=center, minimum width=4.6cm,
+              minimum height=1.25cm, fill=#1},
+  arr/.style={-{Stealth[length=7pt]}, thick},
+  lab/.style={font=\small, align=right}]
+  \node[box=restc] (is) {\textbf{IntakeSubsystem}\\\small talks to the hardware};
+  \node[box=movec, below=1.3cm of is] (esm) {\textbf{ExtensionStateMachine}\\\small decides what to do};
+  \node[box=alignc, below=1.3cm of esm] (ss) {\textbf{ScrewSync}\\\small keeps the screws together};
+  \node[box=black!5, above=1.3cm of is] (hw) {\textbf{Motors and sensors}\\\small motors 20 and 30, CANdi 11};
+  \draw[arr] ([xshift=-1.2cm]hw.south) -- node[left, lab]{positions and\\sensor readings} ([xshift=-1.2cm]is.north);
+  \draw[arr] ([xshift=1.2cm]is.north) -- node[right, font=\small, align=left]{motor\\commands} ([xshift=1.2cm]hw.south);
+  \draw[arr] (is.south) -- node[left, lab]{positions, sensors,\\button presses} (esm.north);
+  \draw[arr] (esm.south) -- node[left, lab]{``move out'', ``move in'',\\``realign''} (ss.north);
+  \draw[arr] (ss.east) -- ++(1.0,0) |- node[pos=0.25, right, font=\small, align=left]{where each\\screw should be} (is.east);
+\end{tikzpicture}
+\end{center}
+
+\begin{description}[leftmargin=0pt]
+  \item[\code{IntakeSubsystem}] is the only class that touches hardware. Every 10 milliseconds
+    its method \code{syncLoop()} reads the two screw positions and the two sensors, hands them to
+    the state machine, and then sends each motor the position it should go to.
+  \item[\code{ExtensionStateMachine}] decides \emph{what the intake is doing}: resting, moving
+    out, moving in, lining the screws back up, or stopped because something went wrong. This is
+    the state machine. It is explained in Section~\ref{sec:esm}.
+  \item[\code{ScrewSync}] decides \emph{how} to move: it moves the screws a tiny bit at a time
+    and makes sure they stay level. It is explained in Section~\ref{sec:ss}.
+\end{description}
+
+\begin{idea}{Why split it up?}
+\code{ExtensionStateMachine} and \code{ScrewSync} have \textbf{no hardware in them}. They take
+numbers in (positions, sensor values, the time) and give numbers out (where each screw should
+be). That means we can test them on a laptop with fake screws, without a robot. See
+Section~\ref{sec:tests}.
+\end{idea}
+
+%======================================================================
+\section{What is a state machine?}\label{sec:sm}
+%======================================================================
+
+A \textbf{state machine} is a way to describe something that behaves differently depending on
+what it is doing right now. It has three parts:
+
+\begin{itemize}
+  \item \textbf{States:} the different situations it can be in. It is always in
+    \emph{exactly one} state.
+  \item \textbf{Events:} things that happen, like a button press or a sensor triggering.
+  \item \textbf{Transitions:} rules that say ``if you are in \emph{this} state and \emph{that}
+    event happens, move to \emph{this other} state.''
+\end{itemize}
+
+You already use state machines every day without calling them that.
+
+\subsection{Example: a garage door}
+
+Think about an automatic garage door with one button on the wall. What does pressing the button
+do? \emph{It depends.} If the door is closed, the button opens it. If the door is open, the
+button closes it. If the door is moving, the button stops it. The same button does different
+things depending on the door's \textbf{state}.
+
+Here are the states:
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+\textbf{State} & \textbf{What it means} \\
+\midrule
+\state{CLOSED}  & Door is all the way down, motor off \\
+\state{OPENING} & Motor is lifting the door \\
+\state{OPEN}    & Door is all the way up, motor off \\
+\state{CLOSING} & Motor is lowering the door \\
+\state{STOPPED} & Door was stopped partway, motor off \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+And here is the state machine drawn as a \textbf{state diagram}. Each circle is a state, and
+each arrow is a transition, labeled with the event that causes it.
+
+\begin{center}
+\begin{tikzpicture}[
+  ->, >={Stealth[length=7pt]}, thick, node distance=3.6cm, auto,
+  every state/.style={ellipse, minimum width=2.4cm, minimum height=1.0cm, font=\sffamily\bfseries\small},
+  every edge quotes/.style={font=\small}]
+  \node[state, fill=restc]  (closed)                    {CLOSED};
+  \node[state, fill=movec]  (opening) [right=of closed] {OPENING};
+  \node[state, fill=restc]  (open)    [right=of opening]{OPEN};
+  \node[state, fill=movec]  (closing) [below=2.3cm of opening] {CLOSING};
+  \node[state, fill=alignc] (stopped) [above=1.9cm of opening] {STOPPED};
+
+  \path (closed)  edge node {button} (opening)
+        (opening) edge node {top switch} (open)
+        (open)    edge[bend left=20] node {button} (closing)
+        (closing) edge[bend left=20] node {bottom switch} (closed)
+        (closing) edge[bend right=12] node[pos=0.4, right=-2pt] {\begin{tabular}{l}safety beam\\blocked\end{tabular}} (opening)
+        (opening) edge[bend left=10] node[left] {button} (stopped)
+        (stopped) edge[bend left=10] node[right] {button} (opening);
+\end{tikzpicture}
+\end{center}
+
+Notice a few things:
+
+\begin{itemize}
+  \item The \textbf{button} event appears on four arrows, and each one goes somewhere different.
+    What a button press does depends on the state you're in.
+  \item The \textbf{top switch} only matters in \state{OPENING}. If the door is \state{CLOSED},
+    nothing touches the top switch, and if it somehow triggered, nothing would happen: there
+    is no arrow for it.
+  \item The \textbf{safety beam} (the sensor that sees a kid or a car under the door) only
+    matters in \state{CLOSING}. It reverses the door. That is a \emph{safety rule} built right
+    into the diagram.
+  \item The door can \emph{never} be opening and closing at the same time, because it is only
+    ever in one state.
+\end{itemize}
+
+(This is simplified. A real garage door also handles pressing the button while it is
+\state{CLOSING}, for example. Drawing the diagram is how you notice cases like that.)
+
+\subsection{The same thing in Java}
+
+In Java, the states are usually an \code{enum}, and the rules are a \code{switch} on the current
+state. Here is the garage door:
+
+\begin{lstlisting}
+enum DoorState { CLOSED, OPENING, OPEN, CLOSING, STOPPED }
+
+DoorState state = DoorState.CLOSED;  // Where we start.
+
+/** Called when someone presses the wall button. */
+void buttonPressed() {
+  switch (state) {
+    case CLOSED  -> state = DoorState.OPENING;
+    case OPENING -> state = DoorState.STOPPED;
+    case STOPPED -> state = DoorState.OPENING;
+    case OPEN    -> state = DoorState.CLOSING;
+    case CLOSING -> { }  // Not handled in this simple example.
+  }
+}
+
+/** Called every loop with the latest sensor readings. */
+void update(boolean topSwitch, boolean bottomSwitch, boolean beamBlocked) {
+  if (state == DoorState.OPENING && topSwitch) {
+    state = DoorState.OPEN;
+  } else if (state == DoorState.CLOSING && beamBlocked) {
+    state = DoorState.OPENING;  // Safety first: checked before the bottom switch.
+  } else if (state == DoorState.CLOSING && bottomSwitch) {
+    state = DoorState.CLOSED;
+  }
+  // The motor just follows the state.
+  motor.set(state == DoorState.OPENING ? 1.0 : state == DoorState.CLOSING ? -1.0 : 0.0);
+}
+\end{lstlisting}
+
+\subsection{Why not just use some booleans?}
+
+You could try to write the garage door with a few \code{boolean} variables instead:
+
+\begin{lstlisting}
+boolean isOpen, isClosed, isMoving, isMovingUp, wasStopped;
+\end{lstlisting}
+
+That's five booleans, which can be set in $2^5 = 32$ different combinations. Only five of those
+make sense. What does \code{isOpen = true} and \code{isClosed = true} mean? Or \code{isMoving =
+false} and \code{isMovingUp = true}? Every \code{if} statement has to worry about combinations
+that should never happen, and one forgotten line can leave the door in one of them. Bugs like
+that are very hard to find.
+
+With a state machine there are exactly five possible states, and the door is always in exactly
+one of them. Impossible combinations can't happen, because there is no way to write them down.
+
+\subsection{Why a state machine fits the robot}
+
+Robot code has a special problem: \textbf{you can never wait.} The robot runs your code in a
+loop, every few milliseconds. Each time through the loop, your code must do a tiny bit of work
+and return quickly. You can't write
+
+\begin{lstlisting}
+startMotors();
+while (!s2Triggered()) { }   // NEVER do this on a robot.
+stopMotors();
+\end{lstlisting}
+
+because while that \code{while} loop spins, nothing else on the robot runs: not the drivetrain,
+not the shooter, not even the safety code that disables the robot.
+
+So every loop, the code needs to remember \emph{what it was in the middle of}, check whether
+anything changed, and do the next small step. That is exactly what a state machine is: the state
+is the memory of what you are in the middle of, and the transitions are the checks. Each loop:
+
+\begin{enumerate}
+  \item Look at the current state.
+  \item Check the events that matter \emph{in that state}.
+  \item Change state if a rule says so.
+  \item Drive the motors the way the (new) state says.
+\end{enumerate}
+
+\begin{idea}{The big ideas}
+\begin{itemize}
+  \item A state machine is always in \textbf{exactly one} state.
+  \item The \textbf{same event can do different things} in different states.
+  \item Each loop, it checks only what matters \textbf{in the current state}.
+  \item It lets the robot do long jobs (like a 4-second move) \textbf{without ever waiting}.
+  \item You can \textbf{draw it}, and the drawing is a great way to find missing cases.
+\end{itemize}
+\end{idea}
+
+%======================================================================
+\section{The intake's state machine}\label{sec:esm}
+%======================================================================
+
+\code{ExtensionStateMachine.java} is the intake's version of the garage door. It has five states:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{2.6cm} L}
+\toprule
+\textbf{State} & \textbf{What it means} \\
+\midrule
+\state{REST}       & Screws stopped. Every reboot starts here. \\
+\state{EXTENDING}  & Both screws moving out together, until S2 triggers. \\
+\state{RETRACTING} & Both screws moving in together, until S1 triggers. \\
+\state{REALIGNING} & One screw moving by itself to line up with the other. Then the move that
+                     was asked for starts. \\
+\state{FAULT}      & Something went wrong (a jam, or the screws got out of step). Both screws
+                     stopped. Stays this way until someone presses extend or retract. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The events are:
+\begin{itemize}
+  \item \textbf{Extend pressed} (D-pad down, or the dashboard \code{Extend} button, or an auto).
+  \item \textbf{Retract pressed} (D-pad up, or the dashboard \code{Retract} button, or an auto).
+  \item \textbf{S1 or S2 triggers.}
+  \item \textbf{ScrewSync reports} that it finished, or that it found a fault.
+  \item \textbf{Timeout:} a move has run for 12 seconds. (A normal move takes 4.)
+\end{itemize}
+
+\subsection{The state diagram}
+
+\begin{center}
+\begin{tikzpicture}[
+  ->, >={Stealth[length=7pt]}, thick,
+  every state/.style={ellipse, minimum width=2.7cm, minimum height=1.05cm, font=\sffamily\bfseries\small},
+  lab/.style={font=\small, align=center}]
+  \node[state, fill=movec]  (ext)   at (-6,0)    {EXTENDING};
+  \node[state, fill=restc]  (rest)  at (0,0)     {REST};
+  \node[state, fill=movec]  (ret)   at (6,0)     {RETRACTING};
+  \node[state, fill=alignc] (align) at (0,-4.8)  {REALIGNING};
+  \node[state, fill=faultc] (fault) at (0,-8.0)  {FAULT};
+
+  % Starting and ending a move.
+  \draw (rest) to[bend right=18] node[lab, above] {extend\\(screws level)} (ext);
+  \draw (ext)  to[bend right=18] node[lab, below] {S2, end of travel,\\or timeout} (rest);
+  \draw (rest) to[bend left=18]  node[lab, above] {retract\\(screws level)} (ret);
+  \draw (ret)  to[bend left=18]  node[lab, below] {S1, end of travel,\\or timeout} (rest);
+  % Reversing a move partway.
+  \draw (ext.north) to[out=70, in=110] node[lab, above] {retract (reverse)} (ret.north);
+  \draw (ret.120)   to[out=130, in=50] node[lab, below] {extend (reverse)} (ext.60);
+  % Realigning.
+  \draw (rest) -- node[lab, fill=white, inner sep=1pt, pos=0.55] {extend or retract\\(screws not level)} (align);
+  \draw (align) to[bend left=12]  node[lab, sloped, below, pos=0.5] {done, extend was asked} (ext);
+  \draw (align) to[bend right=12] node[lab, sloped, below, pos=0.5] {done, retract was asked} (ret);
+  % Faults.
+  \draw (ext) to[bend right=30] node[lab, below left=-2pt] {fault} (fault);
+  \draw (ret) to[bend left=30]  node[lab, below right=-2pt] {fault} (fault);
+  \draw (align.250) to[bend right=15] node[lab, left] {fault} (fault.110);
+  \draw (fault.70) to[bend right=15] node[lab, right] {extend or retract} (align.290);
+\end{tikzpicture}
+\end{center}
+
+A few arrows are left out to keep the picture readable: the \code{Stop} button takes any moving
+state back to \state{REST}; a realign that finishes on the sensor it was heading for goes
+straight to \state{REST}; and a timeout during a realign also goes to \state{REST}.
+
+\subsection{Starting a move: \code{requestExtend()} and \code{requestRetract()}}
+
+A button press calls \code{requestExtend()} or \code{requestRetract()}. These only \emph{start}
+a move; they return right away. They check, in this order:
+
+\begin{enumerate}
+  \item \textbf{Extend, but not homed?} Refused. (Homing is explained in
+    Section~\ref{sec:homing}.)
+  \item \textbf{Already moving that way?} Ignored. Pressing extend while extending does nothing.
+  \item \textbf{Already at that sensor?} Pressing extend when S2 is already triggered does
+    nothing: the state stays \state{REST}. (Unless the intake is in \state{FAULT}: then the
+    screws get lined up anyway.)
+  \item \textbf{In \state{FAULT}, or are the screws more than 0.25 rotations apart?} Go to
+    \state{REALIGNING} first, and remember which way to go afterwards.
+  \item \textbf{Already realigning?} Keep realigning, but go the new way afterwards.
+  \item \textbf{Otherwise:} start the move. The state becomes \state{EXTENDING} or
+    \state{RETRACTING}.
+\end{enumerate}
+
+\subsection{Each loop: \code{update()}}
+
+Every 10\,ms, \code{IntakeSubsystem} calls \code{update()} with the latest screw positions and
+sensor readings. \code{update()} never starts a move. It only moves a running move along, or
+ends it. Like the request methods, it checks things in a fixed order, and the first check that
+ends the move wins:
+
+\begin{enumerate}
+  \item \textbf{Not moving} (\state{REST} or \state{FAULT})? Nothing to do. This is why a
+    \state{FAULT} stays a \state{FAULT} until someone presses a button.
+  \item \textbf{Reached the sensor?} If extending and S2 triggers, or retracting and S1 triggers:
+    stop, go to \state{REST}. This comes first on purpose. If the intake arrives, it arrived,
+    even if something else looks odd on the same loop.
+  \item \textbf{Ask ScrewSync to take one step} (Section~\ref{sec:ss}). If it reports a fault, go
+    to \state{FAULT}.
+  \item \textbf{Running too long?} If the move has taken more than 12 seconds, stop and go to
+    \state{REST}. This is a last resort, in case every other check is fooled.
+  \item \textbf{ScrewSync says it is done?} If we were \state{REALIGNING}, the screws are now
+    level, so start the move that was asked for. If we were extending or retracting, the screws
+    ran out of travel without the sensor triggering: go to \state{REST}, and the robot warns
+    that the sensor may be broken.
+  \item \textbf{Otherwise:} keep going. Nothing changes.
+\end{enumerate}
+
+\begin{note}{Order matters}
+These numbered lists are not just tidy. The order is part of the rules. For example, step 2
+(the sensor) comes before step 3 (the fault check), so a move that reaches S2 at the exact
+moment the screws look a little uneven counts as finished, not as a fault. If you change the
+code, keep the order in mind, and keep the comments that describe it up to date.
+\end{note}
+
+\subsection{An example: one extend, start to finish}
+
+\begin{enumerate}
+  \item The intake is in, resting on S1. State: \state{REST}.
+  \item The driver presses D-pad down. \code{requestExtend()} runs. The intake is homed, S2 is
+    not triggered, and the screws are 0.3 rotations apart from the last move (they often settle
+    a little apart). 0.3 is more than 0.25, so the state becomes \state{REALIGNING}, with
+    ``extend'' remembered for later.
+  \item For about 2 loops (0.02 seconds), one screw moves 0.3 rotations to line up with the
+    other. ScrewSync reports it is done, so \code{update()} starts the extend. State:
+    \state{EXTENDING}.
+  \item For about 390 loops (3.9 seconds), \code{update()} asks ScrewSync to take a step each
+    loop. Both screws move out together.
+  \item S2 triggers. \code{update()} sees it at step 2 and goes to \state{REST}. The motors
+    stop.
+\end{enumerate}
+
+And if a screw jams halfway: ScrewSync notices within about 30\,ms and reports a fault. The
+state becomes \state{FAULT}, both motors stop, and the Driver Station shows a message like
+``Intake screws stopped, NO\_PROGRESS: left 31.20 (target 31.45), right 30.05 \ldots''. Once
+the jam is cleared, pressing extend or retract goes to \state{REALIGNING}, lines the screws up,
+and carries on.
+
+\subsection{Homing: where is the intake?}\label{sec:homing}
+
+The encoders start at 0 when the robot turns on, wherever the intake is. So when the robot
+turns on, \code{IntakeSubsystem} looks at the sensors to work out where the intake really is:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{4.2cm} L}
+\toprule
+\textbf{At power-up} & \textbf{What the code does} \\
+\midrule
+S1 triggered (all the way in)  & 0 is correct. \textbf{Homed.} \\
+S2 triggered (all the way out) & Set both encoders to 58.75 (full travel). \textbf{Homed.}
+                                 This is the usual case after a match. \\
+Neither triggered              & Somewhere in between. \textbf{Not homed.} \\
+Both triggered, or a sensor can't be read & Something is broken. \textbf{Not homed.} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+When the intake is \textbf{not homed}, the robot doesn't trust the encoder numbers, so it plays
+it safe:
+\begin{itemize}
+  \item Extend is refused. The Driver Station says ``Intake not homed: extend ignored.''
+  \item Each retract press moves the intake in by at most 7 rotations (1.4 inches), then stops.
+    Press again to go further. When S1 triggers, the encoders are set to 0 and the intake is
+    homed.
+\end{itemize}
+Why only 7 rotations at a time? If S1 is broken, a normal retract would drive the intake into
+the frame and keep pushing. Small steps mean a person is always watching and pressing.
+
+%======================================================================
+\section{Keeping the screws together: ScrewSync}\label{sec:ss}
+%======================================================================
+
+The state machine decides \emph{whether} to move. \code{ScrewSync.java} decides \emph{exactly
+where} each screw should be on each loop, and checks that the screws really got there.
+
+\subsection{The shared target}
+
+The motors use \textbf{position control}: we tell each motor ``go to position 23.40
+rotations,'' and the motor controller works out how hard to push to get there. If we told both
+motors ``go to 58.75'' at the start of an extend, each would race there as fast as it could, and
+a slightly faster screw would pull ahead. The intake would twist.
+
+So instead, ScrewSync keeps \textbf{one shared target} and moves it forward a tiny bit every
+loop: at 15 rotations per second, that's $15 \times 0.01 = 0.15$ rotations per loop. Both screws
+are told to go to that same target. They follow it out together, a little at a time.
+
+\begin{idea}{Think of a pace car}
+In a race under a caution flag, all the cars follow a pace car. Nobody may pass it. The shared
+target is a pace car for the two screws. If one screw falls behind, the pace car slows down so
+it can catch up, and the other screw (which can't pass the pace car) ends up waiting for it.
+\end{idea}
+
+\subsection{Slowing down when the screws drift apart}
+
+Every loop, before moving the target, ScrewSync measures two things:
+\begin{itemize}
+  \item \textbf{How far apart the screws are} from each other.
+  \item \textbf{How far behind the target} the slower screw is.
+\end{itemize}
+Each of those is turned into a speed fraction between 0 and 1 by a small method called
+\code{pace()}, and the target moves at full speed times the \emph{smaller} of the two.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.62\linewidth, height=5.2cm,
+  xlabel={How far apart the screws are (rotations)},
+  ylabel={Speed (fraction of full)},
+  xmin=0, xmax=0.7, ymin=0, ymax=1.15,
+  xtick={0,0.25,0.5}, ytick={0,0.5,1},
+  grid=major, grid style={black!10},
+  every axis label/.style={font=\small}, tick label style={font=\small}]
+  \addplot[very thick, accent] coordinates {(0,1) (0.25,1) (0.5,0) (0.7,0)};
+  \node[font=\small, anchor=west] at (axis cs:0.02,1.07) {full speed};
+  \node[font=\small, anchor=west, align=left] at (axis cs:0.36,0.62) {slowing\\down};
+  \node[font=\small, anchor=south] at (axis cs:0.6,0.03) {stopped};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item Screws within \textbf{0.25} rotations of each other: full speed.
+  \item Between \textbf{0.25} and \textbf{0.5} rotations apart: slower and slower.
+  \item \textbf{0.5} or more apart: the target stops and waits.
+\end{itemize}
+The ``how far behind the target'' check works the same way, but starts slowing at 0.5
+rotations behind and stops at 1.0. (A screw that is keeping up still trails the target a
+little, because its reading is a loop old, so this check is looser.)
+
+It slows down smoothly instead of just stopping and starting, because stop-start makes the
+motors jerk. (That was a real problem we fixed on the robot: moves took 6 to 8 seconds and
+stuttered.)
+
+\subsection{A worked example}
+
+Suppose the right screw starts to stick partway through an extend. Each row is one loop, 10\,ms
+apart. ``Behind'' means how far the slower screw trails the target.
+
+\begin{center}
+\small
+\begin{tabular}{rrrrrrrr}
+\toprule
+\textbf{Target} & \textbf{Left} & \textbf{Right} & \textbf{Apart} & \textbf{Behind}
+  & \shortstack[r]{\textbf{Apart}\\\textbf{pace}} & \shortstack[r]{\textbf{Behind}\\\textbf{pace}}
+  & \textbf{Target moves (rot)} \\
+\midrule
+10.00 & 9.90  & 9.70 & 0.20 & 0.30 & 1.00 & 1.00 & $15 \times 1.00 \times 0.01 = 0.150$ \\
+10.15 & 10.05 & 9.70 & 0.35 & 0.45 & 0.60 & 1.00 & $15 \times 0.60 \times 0.01 = 0.090$ \\
+10.24 & 10.20 & 9.72 & 0.48 & 0.52 & 0.08 & 0.96 & $15 \times 0.08 \times 0.01 = 0.012$ \\
+10.25 & \ldots & \ldots & & & & & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The target almost stops, so the left screw (which can't go past the target) stops too and waits.
+If the right screw frees up and catches up, the screws come back within 0.25 of each other and
+the target speeds back up. If the right screw never moves again, see the next section.
+
+\subsection{Faults: when to give up}
+
+Each loop, \emph{before} it moves the target, ScrewSync checks for trouble, in this order:
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{3.7cm} L}
+\toprule
+\textbf{Fault} & \textbf{When} \\
+\midrule
+\code{SCREWS\_APART}     & The screws are more than 1.0 rotation apart. (Only checked while
+                           both screws move together. During a realign they start apart on
+                           purpose.) \\
+\code{LEFT\_OFF\_TARGET}  & The left screw is more than 1.5 rotations from its target. \\
+\code{RIGHT\_OFF\_TARGET} & The right screw is more than 1.5 rotations from its target. \\
+\code{NO\_PROGRESS}      & The target hasn't moved forward at least 0.25 rotations in the last
+                           0.5 seconds. Something is holding the screws. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{Debounce.} A single strange reading shouldn't stop the intake. So a problem has to be
+seen on every loop for \textbf{30\,ms} (about 3 loops in a row) before it counts. One good loop
+in between resets the clock.
+
+\textbf{Why \code{NO\_PROGRESS} counts 0.25 rotations.} In the worked example above, a jammed
+screw makes the target crawl: 0.150, then 0.090, then 0.012, then even less. If the check were
+``did the target move at all?'', a crawling target would always pass. By requiring a full 0.25
+rotations of movement, a crawl that never really gets anywhere still ends in a fault after half a
+second.
+
+When a fault is found, ScrewSync stops moving the target and reports \code{FAULT}. The state
+machine goes to \state{FAULT}, \code{IntakeSubsystem} stops both motors, and the Driver Station
+shows which fault it was, with the positions and targets.
+
+\subsection{Realigning}
+
+ScrewSync has a second mode for \state{REALIGNING}. Only \emph{one} screw moves: the one that is
+\emph{ahead}. It moves back until it is level with the other one, which is held still.
+
+Why move the one that is ahead, and not the one that is behind? After a jam, the screw that is
+behind is probably the one that jammed. Moving the healthy one back to it is the safe choice: we
+don't want to push a screw that just got stuck.
+
+The realign is finished when the moving screw is within 0.25 rotations of the other one. The
+same fault checks still run during a realign, so if the moving screw won't move either, the
+result is \code{NO\_PROGRESS} again.
+
+\subsection{Where the target starts}
+
+When a move starts, the shared target starts at the screw that is \textbf{behind} in the
+direction of travel. When extending, that is the screw that is further in; when retracting, the
+one that is further out. That way the screw that is behind starts right at the target, and the
+other one is already a little ahead of it. Neither screw is ever told to pass the other.
+
+%======================================================================
+\section{Putting it together: one loop of \code{syncLoop()}}
+%======================================================================
+
+Here is everything that happens every 10\,ms, in \code{IntakeSubsystem.syncLoop()}:
+
+\begin{enumerate}
+  \item \textbf{Read the sensors:} both screw positions, S1 and S2. If any reading failed, stop
+    and don't move anything this loop. The robot doesn't move the screws based on a guess.
+  \item \textbf{Run the state machine:} call \code{update()} (which calls ScrewSync's
+    \code{step()}).
+  \item \textbf{React to what changed:}
+    \begin{itemize}
+      \item Just entered \state{FAULT}? Show the fault on the Driver Station.
+      \item Just finished a retract on S1? Set both encoders to 0. The intake is now homed.
+      \item Not homed, but sitting on S1 and not moving? Home it now.
+    \end{itemize}
+  \item \textbf{Drive the motors:} if the state machine is moving the screws, send each motor its
+    target position (and a matching speed, so it doesn't fall behind). Otherwise, stop both.
+  \item \textbf{Intake roller:} only let it spin once the intake is at least 75\% of the way
+    out. Closer in, its wheels rub on parts inside the robot. If the driver holds the intake
+    button early, the roller just waits and starts by itself when the intake gets far enough.
+\end{enumerate}
+
+\begin{note}{The pit-test jog buttons}
+The dashboard has \code{Jog Out} and \code{Jog In} buttons. They put a small fixed voltage (1\,V)
+on both motors, and skip the state machine, ScrewSync, the fault checks and homing. They only
+stop at the sensor ahead. They're for checking which way each motor turns. Don't use them for
+normal driving, and watch the screws while you do.
+\end{note}
+
+%======================================================================
+\section{Testing without a robot}\label{sec:tests}
+%======================================================================
+
+Because \code{ExtensionStateMachine} and \code{ScrewSync} have no hardware in them, the tests in
+\nolinkurl{src/test/java/frc/robot/subsystems/} can drive them with fake screws. A fake screw is just
+a number that moves toward its target a little each loop. A test can make one screw jam by
+setting its speed to 0, and then check what the state machine does. Here is a real test:
+
+\begin{lstlisting}
+@Test
+void jamStopsBothAndTheNextPressRealignsThenMoves() {
+  extend();
+  for (int i = 0; i < 100; i++) {
+    tick();                       // One loop: update() plus move the fake screws.
+  }
+  m_rightSpeed = 0;               // The right screw jams.
+  assertEquals(State.FAULT, runUntilStopped(2));
+
+  m_rightSpeed = 20;              // The jam is cleared.
+  retract();
+  assertEquals(State.REALIGNING, m_machine.state());
+  assertEquals(State.REST, runUntilStopped(10));   // Realign, then retract to S1.
+  assertTrue(retracted());
+}
+\end{lstlisting}
+
+The tests run every time you build:
+\code{./gradlew build}. If you change the intake logic, add a test for the new behavior, and make
+sure the old tests still pass. A failing test on a laptop is much cheaper than a broken intake at
+competition.
+
+%======================================================================
+\section{Quick reference}
+%======================================================================
+
+\subsection{Numbers (from \code{Constants.Intake})}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.4cm} r L}
+\toprule
+\textbf{Constant} & \textbf{Value} & \textbf{Meaning} \\
+\midrule
+\code{kTravelRotations}          & 58.75 rot & S1 to S2 \\
+\code{kSyncSpeedRps}             & 15 rot/s  & Full speed of the shared target \\
+\code{kSyncPeriodSeconds}        & 0.01 s    & How often \code{syncLoop()} runs \\
+\code{kFollowToleranceRot}       & 0.25 rot  & ``Level'': full speed up to this far apart \\
+\code{kSyncFaultRot}             & 1.0 rot   & \code{SCREWS\_APART} fault \\
+\code{kTrackingFaultRot}         & 1.5 rot   & \code{LEFT/RIGHT\_OFF\_TARGET} fault \\
+\code{kFaultDebounceSeconds}     & 0.03 s    & How long a problem must last \\
+\code{kNoProgressSeconds}        & 0.5 s     & \code{NO\_PROGRESS} fault \\
+\code{kExtensionTimeoutSeconds}  & 12 s      & Last-resort time limit on one move \\
+\code{kUnhomedRetractStepRot}    & 7 rot     & Most one retract press moves when not homed \\
+\code{kTravelMarginRot}          & 0.5 rot   & How far past a sensor the target may go \\
+\code{kIntakeRollerMinExtension} & 0.75      & Roller runs once the intake is this far out \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Dashboard keys (under \code{SmartDashboard/Intake})}
+
+\begin{center}
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{5.4cm} L}
+\toprule
+\textbf{Key} & \textbf{Shows} \\
+\midrule
+\code{State}, \code{Fault}         & The state machine's state, and the last fault \\
+\code{Homed}, \code{SensorsOK}     & Whether the intake is homed; whether the readings are good \\
+\code{RetractedLimit}, \code{ExtendedLimit} & S1 and S2 \\
+\code{LeftPos}, \code{RightPos}    & Screw positions, rotations \\
+\code{LeftTarget}, \code{RightTarget} & Where each screw is being told to go \\
+\code{Apart}                       & Left minus right, rotations \\
+\code{TargetRps}                   & Target speed this loop (15 = full speed) \\
+\code{ExtendedPercent}             & How far out the intake is \\
+\code{RollerAllowed}               & Whether the intake roller may spin \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\clearpage
+%======================================================================
+\section{Check your understanding}
+%======================================================================
+
+Try these before looking at the answers.
+
+\begin{enumerate}
+  \item The intake is in \state{REST} on S2 (all the way out). The driver presses D-pad down
+    (extend). What happens?
+  \item The intake is \state{EXTENDING}. The driver presses D-pad up (retract). What happens?
+  \item A screw jams and the state goes to \state{FAULT}. Nobody touches anything for a minute.
+    Does the intake move?
+  \item The robot is turned on with the intake halfway out. The driver presses extend. What
+    happens? What should they do instead?
+  \item Why does \code{update()} check the sensor \emph{before} asking ScrewSync for a step?
+  \item In the garage door example, add a rule: pressing the button while \state{CLOSING}
+    reverses the door. Which arrow do you add to the diagram?
+\end{enumerate}
+
+\subsection*{Answers}
+
+\begin{enumerate}[label=\arabic*.]
+  \item Nothing. It is already at S2, so the request is ignored and the state stays
+    \state{REST}.
+  \item The intake reverses: the state becomes \state{RETRACTING} (or \state{REALIGNING} first,
+    if the screws are more than 0.25 rotations apart).
+  \item No. \code{update()} does nothing in \state{FAULT}. It waits for someone to press extend or
+    retract.
+  \item It is not homed, so extend is refused, and the Driver Station says so. They should press
+    retract (several times, 7 rotations per press) until S1 triggers. Then it is homed and extend
+    works.
+  \item So that reaching the end always counts as arriving. If ScrewSync went first, a
+    slightly uneven reading on the very last loop could turn a successful move into a fault.
+  \item An arrow from \state{CLOSING} to \state{OPENING}, labeled ``button''. (And in the Java,
+    the \code{case CLOSING} line changes to \code{state = DoorState.OPENING}.)
+\end{enumerate}
+
+\end{document}

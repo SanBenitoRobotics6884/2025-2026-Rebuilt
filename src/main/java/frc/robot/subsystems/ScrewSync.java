@@ -26,35 +26,32 @@ package frc.robot.subsystems;
  * <p>No hardware here, so unit tests can feed it scripted encoder readings.
  */
 public final class ScrewSync {
+  /** What this class is doing with the targets. */
   public enum Mode {
-    IDLE,
-    SYNCED,
-    REALIGN
+    IDLE,  // Not moving the targets. step() just returns DONE. Set by stop() and by a fault.
+    SYNCED,  // Both targets move together, the same value, in one direction.
+    REALIGN  // One target moves to line its screw up with the other; the other target stays put.
   }
 
+  /** What step() tells the caller to do this loop. */
   public enum Result {
-    /** Still moving. */
-    RUNNING,
-    /** Realign finished, or a synced move reached the soft travel limit. */
-    DONE,
-    /** Stop both screws now. See {@link #fault()}. */
-    FAULT
+    RUNNING,  // Still moving.
+    DONE,  // Realign finished, or a synced move reached the soft travel limit.
+    FAULT  // Stop both screws now. See fault().
   }
 
+  /** Why the last move was stopped with a fault. */
   public enum Fault {
-    NONE,
-    /** The two screws are further apart than the sync limit. */
-    SCREWS_APART,
-    /** The left screw is too far from where it was told to be. */
-    LEFT_OFF_TARGET,
-    /** The right screw is too far from where it was told to be. */
-    RIGHT_OFF_TARGET,
-    /** The target could not advance for too long: something is holding the screws. */
-    NO_PROGRESS
+    NONE,  // No fault (yet).
+    SCREWS_APART,  // The two screws are further apart than the sync limit.
+    LEFT_OFF_TARGET,  // The left screw is too far from where it was told to be.
+    RIGHT_OFF_TARGET,  // The right screw is too far from where it was told to be.
+    NO_PROGRESS  // The target could not advance for too long: something is holding the screws.
   }
 
   /** Tuning numbers. All distances are motor rotations. */
   public static final class Config {
+    // See the constructor below for what each one means.
     final double speedRps;
     final double followTolerance;
     final double syncFault;
@@ -98,34 +95,41 @@ public final class ScrewSync {
   /** Never step further than this many seconds' worth at once, e.g. after a loop overrun. */
   private static final double kMaxStepSeconds = 0.05;
 
-  private final Config m_config;
+  private final Config m_config;  // The tuning numbers this instance was built with. Never changes.
 
   /** Current travel limits. Start as the config's; narrowed while the intake is not homed. */
   private double m_minTarget;
   private double m_maxTarget;
 
-  private Mode m_mode = Mode.IDLE;
-  private Fault m_fault = Fault.NONE;
-  private String m_faultDetail = "";
+  private Mode m_mode = Mode.IDLE;  // What this class is doing now. See Mode.
+  private Fault m_fault = Fault.NONE;  // Why the last move faulted, or NONE. Cleared when the next move starts.
+  private String m_faultDetail = "";  // Positions and targets at the moment of the last fault, for the Driver Station message.
 
+  /**
+   * Where each screw is told to be, in rotations. In SYNCED mode both are the same value. In
+   * REALIGN mode only the moving screw's target changes.
+   */
   private double m_leftTarget;
   private double m_rightTarget;
+
+  /**
+   * Feedforward speed for each screw this loop, rotations per second, sent to the motor along with
+   * the target so it does not have to fall behind before it pushes. 0 when the target is not moving.
+   */
   private double m_leftVelocity;
   private double m_rightVelocity;
 
-  /** +1 out, -1 in. In REALIGN, the direction the moving screw travels. */
-  private int m_direction;
-  /** REALIGN only: true when the left screw moves and the right is held. */
-  private boolean m_realignMovesLeft;
-  /** REALIGN only: where the moving screw is headed (the held screw's position). */
-  private double m_realignGoal;
+  private int m_direction;  // +1 out, -1 in. In REALIGN, the direction the moving screw travels.
+  private boolean m_realignMovesLeft;  // REALIGN only: true when the left screw moves and the right is held.
+  private double m_realignGoal;  // REALIGN only: where the moving screw is headed (the held screw's position).
 
-  private double m_lastTime = Double.NaN;
-  private double m_lastAdvanceTime;
-  /** How far the target has moved since m_lastAdvanceTime was last set, in rotations. */
-  private double m_advancedSince;
-  private double m_badSince = Double.NaN;
+  private double m_lastTime = Double.NaN;  // Time of the previous step(), in seconds, to work out how far to move the target.
 
+  private double m_lastAdvanceTime;  // When the target last moved a full follow tolerance. No-progress counts from here.
+  private double m_advancedSince;  // How far the target has moved since m_lastAdvanceTime was last set, in rotations.
+  private double m_badSince = Double.NaN;  // When the current fault condition was first seen; NaN while all is well.
+
+  /** Starts IDLE with the config's travel limits. */
   public ScrewSync(Config config) {
     m_config = config;
     resetTravelLimits();
@@ -146,18 +150,22 @@ public final class ScrewSync {
     m_maxTarget = m_config.maxTarget;
   }
 
+  /** Lowest target a move may command now, in rotations. */
   public double minTarget() {
     return m_minTarget;
   }
 
+  /** Highest target a move may command now, in rotations. */
   public double maxTarget() {
     return m_maxTarget;
   }
 
+  /** What this class is doing now. */
   public Mode mode() {
     return m_mode;
   }
 
+  /** Why the last move faulted, or NONE. */
   public Fault fault() {
     return m_fault;
   }
@@ -167,10 +175,12 @@ public final class ScrewSync {
     return m_faultDetail;
   }
 
+  /** Where the left screw should be this loop, in rotations. */
   public double leftTarget() {
     return m_leftTarget;
   }
 
+  /** Where the right screw should be this loop, in rotations. */
   public double rightTarget() {
     return m_rightTarget;
   }
@@ -198,6 +208,9 @@ public final class ScrewSync {
    */
   public void startSynced(double leftPos, double rightPos, int direction, double now) {
     m_direction = direction > 0 ? 1 : -1;
+
+    // Extending: the screw further in (smaller position) is behind. Retracting: the one further
+    // out (larger position) is behind.
     double start = m_direction > 0 ? Math.min(leftPos, rightPos) : Math.max(leftPos, rightPos);
     m_leftTarget = start;
     m_rightTarget = start;
@@ -213,11 +226,18 @@ public final class ScrewSync {
    */
   public void startRealign(double leftPos, double rightPos, int aheadDirection, double now) {
     int ahead = aheadDirection >= 0 ? 1 : -1;
-    // "Ahead" when extending means further out; when retracting, further in.
+
+    // "Ahead" when extending means further out; when retracting, further in. Multiplying the gap
+    // by the direction turns both cases into one test: positive means the left screw is ahead.
+    // On a tie (gap 0) the left one moves, which is harmless: it is already at its goal.
     m_realignMovesLeft = ahead * (leftPos - rightPos) >= 0;
     double moving = m_realignMovesLeft ? leftPos : rightPos;
     m_realignGoal = m_realignMovesLeft ? rightPos : leftPos;
+
+    // The moving screw goes toward the goal, which is usually backwards from the failed move.
     m_direction = m_realignGoal >= moving ? 1 : -1;
+
+    // Both targets start where the screws are now, so neither screw jumps.
     m_leftTarget = leftPos;
     m_rightTarget = rightPos;
     begin(Mode.REALIGN, now);
@@ -233,22 +253,47 @@ public final class ScrewSync {
   /**
    * One check. Call every sync check (kSyncPeriodSeconds) with fresh encoder readings.
    *
+   * <p>Each call does two things, in this order:
+   *
+   * <ol>
+   *   <li><b>Check.</b> Compare each screw with the target it was given last loop, and with the
+   *       other screw. Anything wrong for longer than the debounce time ends the move with FAULT.
+   *   <li><b>Move the target on.</b> In SYNCED mode, both targets advance together at a speed that
+   *       drops as the screws get apart or fall behind (see {@link #pace}). In REALIGN mode,
+   *       {@link #stepRealign} moves only one screw's target.
+   * </ol>
+   *
+   * <p>The check comes first so a target is never moved on past a screw that did not follow.
+   *
+   * @param leftPos left screw encoder, rotations, positive = out
+   * @param rightPos right screw encoder, rotations, positive = out
+   * @param now current time, seconds
    * @return what the caller should do with the motors
    */
   public Result step(double leftPos, double rightPos, double now) {
     if (m_mode == Mode.IDLE) {
       return Result.DONE;
     }
+    // Seconds since the last step: 0 on the first step of a move, never negative, and capped at
+    // kMaxStepSeconds so a slow loop cannot throw the target far ahead of the screws in one jump.
     double dt = Double.isNaN(m_lastTime) ? 0 : Math.max(0, Math.min(now - m_lastTime, kMaxStepSeconds));
     m_lastTime = now;
+
+    // No feedforward unless the target actually moves below, so a paused target never pushes.
     m_leftVelocity = 0;
     m_rightVelocity = 0;
 
     // 1. Verify: did each screw actually get to where it was told?
+    //    Errors are screw minus target: positive means the screw is further out than its target.
     double leftErr = leftPos - m_leftTarget;
     double rightErr = rightPos - m_rightTarget;
-    double apart = leftPos - rightPos;
+    double apart = leftPos - rightPos;  // Positive means the left screw is further out than the right.
 
+    // Look for one problem, in priority order. The first test that matches is the one reported,
+    // even if later ones would match too:
+    //   1. SCREWS_APART, but only in SYNCED mode. In REALIGN the screws start apart on purpose.
+    //   2. LEFT_OFF_TARGET, then 3. RIGHT_OFF_TARGET: a screw is not where it was told to be.
+    //   4. NO_PROGRESS: both screws are fine, but the target has not got anywhere for too long.
     Fault bad = Fault.NONE;
     if (m_mode == Mode.SYNCED && Math.abs(apart) > m_config.syncFault) {
       bad = Fault.SCREWS_APART;
@@ -260,10 +305,14 @@ public final class ScrewSync {
       bad = Fault.NO_PROGRESS;
     }
 
+    // Debounce: a problem must last debounceSeconds before it stops the move.
     if (bad != Fault.NONE) {
+      // Something is wrong this loop. Remember when it started, unless it was already wrong last loop.
       if (Double.isNaN(m_badSince)) {
         m_badSince = now;
       }
+      // Wrong for long enough: stop with a fault. Only this loop's problem is reported, even if a
+      // different one was seen first.
       if (now - m_badSince >= m_config.debounceSeconds) {
         m_fault = bad;
         m_faultDetail =
@@ -273,36 +322,55 @@ public final class ScrewSync {
         m_mode = Mode.IDLE;
         return Result.FAULT;
       }
+      // Not long enough yet: carry on normally below, as if nothing were wrong.
     } else {
+      // A clean loop restarts the debounce timer.
       m_badSince = Double.NaN;
     }
 
+    // "Arrived" means close enough to the target that a finished move can be called done.
     boolean leftArrived = Math.abs(leftErr) <= m_config.followTolerance;
     boolean rightArrived = Math.abs(rightErr) <= m_config.followTolerance;
 
+    // 2. Move the target on. Realigning moves only one screw, so it has its own method.
     if (m_mode == Mode.REALIGN) {
       return stepRealign(leftPos, rightPos, leftArrived, rightArrived, dt, now);
     }
 
+    // SYNCED from here on.
     // 2. Advance at a speed set mainly by how far apart the two screws are: full speed while they
     //    are within the follow tolerance of each other, slowing to a stop at twice that, so the
     //    faster screw waits for the slower one. Trailing the target only slows it once a screw is
     //    a third of the way to the tracking fault (stopping at two thirds): a screw that keeps up
     //    still trails a little, because its reading is a loop old and kP needs some error to push.
     //    Smooth slowing, not stop and start, so the motors don't jerk.
+
+    // The end of travel in the direction of the move. Both targets are equal in SYNCED mode, so
+    // checking the left one is enough.
     double limit = m_direction > 0 ? m_maxTarget : m_minTarget;
     boolean atLimit = m_direction > 0 ? m_leftTarget >= limit : m_leftTarget <= limit;
     if (atLimit) {
+      // The target can go no further. Wait for both screws to catch up to it, then report DONE.
+      // (Normally the limit sensor ends the move before this; see ExtensionStateMachine.update.)
       return leftArrived && rightArrived ? Result.DONE : Result.RUNNING;
     }
+    // A screw may trail its target this far before the target starts to slow down for it.
     double lagStart = m_config.trackingFault / 3;
+
+    // Full speed times the worse (smaller) of two fractions, each from 0 to 1:
+    //  - how far apart the two screws are (full speed up to followTolerance, 0 at twice that)
+    //  - how far the slower screw trails the target (full speed up to lagStart, 0 at twice that)
     double speed =
         m_config.speedRps
             * Math.min(
                 pace(Math.abs(apart), m_config.followTolerance),
                 pace(Math.max(behind(leftErr), behind(rightErr)), lagStart));
+
+    // Move only when there is a speed and some time has passed (dt is 0 on the first step).
     if (speed > 0 && dt > 0) {
       double next = m_leftTarget + m_direction * speed * dt;
+
+      // Never past the end of travel: min when extending, max when retracting.
       next = m_direction > 0 ? Math.min(next, limit) : Math.max(next, limit);
       m_leftTarget = next;
       m_rightTarget = next;
@@ -313,21 +381,52 @@ public final class ScrewSync {
     return Result.RUNNING;
   }
 
+  /**
+   * The REALIGN half of {@link #step}, called after the fault checks have passed. Moves the target
+   * of the screw that is ahead back toward the held screw's position, a step at a time, and leaves
+   * the held screw's target alone.
+   *
+   * <p>The moving screw's target slows down if that screw falls behind it, the same way a synced
+   * move does, so the screw is never dragged. The no-progress timer still runs, so a screw that
+   * will not move ends in NO_PROGRESS.
+   *
+   * @param leftPos left screw encoder, rotations
+   * @param rightPos right screw encoder, rotations
+   * @param leftArrived left screw is within the follow tolerance of its target (unused here)
+   * @param rightArrived right screw is within the follow tolerance of its target (unused here)
+   * @param dt seconds since the last step, already capped
+   * @param now current time, seconds
+   * @return DONE once the moving screw is lined up, otherwise RUNNING
+   */
   private Result stepRealign(
       double leftPos, double rightPos, boolean leftArrived, boolean rightArrived, double dt, double now) {
+    // Pick out the screw that is moving and its target; the held screw does not matter here.
     double movingPos = m_realignMovesLeft ? leftPos : rightPos;
     double movingTarget = m_realignMovesLeft ? m_leftTarget : m_rightTarget;
 
+    // Finished when BOTH are true:
+    //  - the moving screw itself is within the follow tolerance of the goal, and
+    //  - its target has been walked all the way to the goal (equal, allowing for rounding).
+    // The second test stops it calling DONE early when the screw starts close to the goal but the
+    // target has not caught up yet.
     if (Math.abs(movingPos - m_realignGoal) <= m_config.followTolerance
         && Math.abs(movingTarget - m_realignGoal) < 1e-9) {
       m_mode = Mode.IDLE;
       return Result.DONE;
     }
+    // Full speed while the moving screw keeps up with its target, slowing to 0 as it falls behind
+    // by twice the follow tolerance.
     double speed = m_config.speedRps * pace(behind(movingPos - movingTarget), m_config.followTolerance);
+
+    // Move only when there is a speed and some time has passed (dt is 0 on the first step).
     if (speed > 0 && dt > 0) {
       double next = movingTarget + m_direction * speed * dt;
+
+      // Never past the goal: min when moving out, max when moving in.
       next = m_direction > 0 ? Math.min(next, m_realignGoal) : Math.max(next, m_realignGoal);
       double velocity = m_direction * speed;
+
+      // Update only the moving screw. The held screw keeps its target and gets no feedforward.
       if (m_realignMovesLeft) {
         m_leftTarget = next;
         m_leftVelocity = velocity;
@@ -344,25 +443,40 @@ public final class ScrewSync {
    * Count a move of the target toward progress. Only a full follow tolerance of movement resets
    * the no-progress timer: a target slowed to a crawl behind a jammed screw keeps creeping by ever
    * smaller amounts, and that must still end in NO_PROGRESS.
+   *
+   * @param distance how far the target moved this step, rotations (never negative)
+   * @param now current time, seconds
    */
   private void advanced(double distance, double now) {
     m_advancedSince += distance;
+
+    // Enough movement since the timer last reset: reset it again and start a new count.
     if (m_advancedSince >= m_config.followTolerance) {
       m_advancedSince = 0;
       m_lastAdvanceTime = now;
     }
   }
 
-  /** How far a screw trails its target in the direction of travel. 0 if it is level or ahead. */
+  /**
+   * How far a screw trails its target in the direction of travel. 0 if it is level or ahead.
+   *
+   * <p>The error is screw minus target. Extending, a screw behind has a negative error; retracting,
+   * a positive one. Multiplying by -direction makes "behind" positive either way.
+   */
   private double behind(double error) {
     return Math.max(0, -m_direction * error);
   }
 
-  /** Fraction of full speed: 1 while {@code amount} is up to {@code start}, falling to 0 at twice that. */
+  /**
+   * Fraction of full speed: 1 while {@code amount} is up to {@code start}, falling to 0 at twice that.
+   *
+   * <p>For example with start 0.25: amount 0.25 gives 1, 0.375 gives 0.5, 0.5 and more give 0.
+   */
   private static double pace(double amount, double start) {
     return Math.max(0, Math.min(1, (2 * start - amount) / start));
   }
 
+  /** Common start of every move: set the mode and clear the fault, timers and feedforward. */
   private void begin(Mode mode, double now) {
     m_mode = mode;
     m_fault = Fault.NONE;

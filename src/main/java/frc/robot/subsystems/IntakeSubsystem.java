@@ -33,7 +33,17 @@ import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.subsystems.ExtensionStateMachine.State;
 
+/**
+ * The intake: two lead screws that slide it out and in, the intake roller on the front, and the
+ * storage roller inside.
+ *
+ * <p>The screws are driven by {@link #syncLoop()}, which {@code Robot} runs every 10 ms. Button
+ * presses and autos only <i>request</i> a move ({@link #extend()}, {@link #retract()}); the loop
+ * carries it out. The decisions live in {@link ExtensionStateMachine} and {@link ScrewSync}, which
+ * have no hardware so they can be unit tested; this class reads the sensors and drives the motors.
+ */
 public class IntakeSubsystem extends SubsystemBase {
+  // Motors.
   // "Left" and "right" are the code's names only: left = motor 20, physically the front-right
   // screw; right = motor 30, physically the front-left screw. See Constants.Intake.kLeftScrewId.
   private final TalonFX m_leftScrew = new TalonFX(kLeftScrewId);
@@ -48,17 +58,28 @@ public class IntakeSubsystem extends SubsystemBase {
    * included, as closed). If a sensor ever reads backwards, change kS1CloseState / kS2CloseState.
    */
   private final CANdi m_candi = new CANdi(kCandiId);
+
+  /** S1 closed = fully retracted, S2 closed = fully extended. */
   private final StatusSignal<Boolean> m_retractedSignal = m_candi.getS1Closed();
   private final StatusSignal<Boolean> m_extendedSignal = m_candi.getS2Closed();
+
   /** Raw pin levels (High / Low / Floating), shown on the dashboard for wiring checks. */
   private final StatusSignal<S1StateValue> m_s1StateSignal = m_candi.getS1State();
   private final StatusSignal<S2StateValue> m_s2StateSignal = m_candi.getS2State();
+
+  /** Screw encoder positions, motor rotations, positive = out. */
   private final StatusSignal<Angle> m_leftPosSignal = m_leftScrew.getPosition();
   private final StatusSignal<Angle> m_rightPosSignal = m_rightScrew.getPosition();
+
   // Velocities only to correct each position for how old it is (see readSensors).
   private final StatusSignal<AngularVelocity> m_leftVelSignal = m_leftScrew.getVelocity();
   private final StatusSignal<AngularVelocity> m_rightVelSignal = m_rightScrew.getVelocity();
 
+  // Control requests, made once and reused every loop with new values:
+  //  - m_leftRequest / m_rightRequest: go to a position (with a velocity feedforward), using the
+  //    slot 0 gains from configureScrew. Used during a normal move.
+  //  - m_neutral: no output. With brake mode on, the screws hold where they stop.
+  //  - m_jog: a fixed voltage, for the pit jog only.
   private final PositionVoltage m_leftRequest = new PositionVoltage(0).withSlot(0);
   private final PositionVoltage m_rightRequest = new PositionVoltage(0).withSlot(0);
   private final NeutralOut m_neutral = new NeutralOut();
@@ -71,6 +92,10 @@ public class IntakeSubsystem extends SubsystemBase {
    */
   private double m_jogVolts;
 
+  /**
+   * Decides what the extension does each loop (see its class comment). The tuning numbers all come
+   * from Constants.Intake; the travel limits are the full travel plus a small margin at each end.
+   */
   private final ExtensionStateMachine m_extension =
       new ExtensionStateMachine(
           new ScrewSync.Config(
@@ -85,7 +110,11 @@ public class IntakeSubsystem extends SubsystemBase {
           kExtensionTimeoutSeconds,
           kUnhomedRetractStepRot);
 
-  // Latest readings, refreshed by syncLoop().
+  // Latest readings, refreshed by syncLoop() through readSensors():
+  //  - m_leftPos / m_rightPos: screw positions, rotations, positive = out, corrected for age.
+  //  - m_retracted / m_extended: S1 / S2 triggered.
+  //  - m_sensorsOk: every one of the readings above arrived fine this loop. When false, the
+  //    others may be stale, so nothing is moved on them.
   private double m_leftPos;
   private double m_rightPos;
   private boolean m_retracted;
@@ -97,18 +126,20 @@ public class IntakeSubsystem extends SubsystemBase {
    * {@link #intakeRollerAllowed} says the intake is far enough out. See syncLoop().
    */
   private double m_intakeRollerRequest;
-  private boolean m_intakeRollerAllowed;
 
-  /** Simulated screws and sensors. Null on the real robot. */
-  private final IntakeSim m_sim;
+  private boolean m_intakeRollerAllowed;  // Whether the intake roller was allowed to run on the last loop. For the dashboard.
 
-  /** True from the first retract of a shot until that shot puts the screws back. */
-  private boolean m_holdingShotRetraction;
+  private final IntakeSim m_sim;  // Simulated screws and sensors. Null on the real robot.
+
+  private boolean m_holdingShotRetraction;  // True from the first retract of a shot until that shot puts the screws back.
+
   /** Latched on the first retract of a shot. True only when that shot started fully extended. */
   private boolean m_restoreExtensionAfterShot;
 
   /** Creates a new IntakeSubsystem. Every boot starts in {@link State#REST}. */
   public IntakeSubsystem() {
+    // The right motor's direction is set relative to the left's: Opposed turns the other way,
+    // Aligned the same way. So inverting the left alone would also flip the right.
     InvertedValue rightInverted =
         kRightScrewAlignment == MotorAlignmentValue.Opposed ? flip(kLeftScrewInverted) : kLeftScrewInverted;
     configureScrew(m_leftScrew, kLeftScrewInverted);
@@ -149,10 +180,19 @@ public class IntakeSubsystem extends SubsystemBase {
     //   really a little further in, S1 is just reached sooner.
     // - Both closed: a sensor is wrong. Neither, or a sensor can't be read: somewhere in between.
     //   Not homed: extend is refused and retract walks in a few rotations per press until S1.
+    // Wait up to 0.25 s for each sensor, and note whether the read worked.
     boolean atRetracted = m_retractedSignal.waitForUpdate(0.25).getValue();
     boolean s1Ok = m_retractedSignal.getStatus().isOK();
     boolean atExtended = m_extendedSignal.waitForUpdate(0.25).getValue();
     boolean s2Ok = m_extendedSignal.getStatus().isOK();
+
+    // Why the intake is not homed, or null when it is. The checks run in priority order; the first
+    // match wins:
+    //   1. A read failed: the values cannot be trusted, so the rest is not looked at.
+    //   2. Both triggered: impossible, so a sensor is wrong.
+    //   3. On S2 only: extended. Set the encoders to the full travel. Homed.
+    //   4. On neither: somewhere in between.
+    //   (On S1 only matches nothing: the encoders were just zeroed, so it is homed as is.)
     String notHomedWhy = null;
     if (!s1Ok || !s2Ok) {
       notHomedWhy = "a limit sensor could not be read at power-up";
@@ -182,6 +222,7 @@ public class IntakeSubsystem extends SubsystemBase {
     return m_extended;
   }
 
+  /** What the extension is doing now. */
   public State getExtensionState() {
     return m_extension.state();
   }
@@ -191,6 +232,9 @@ public class IntakeSubsystem extends SubsystemBase {
    * frc.robot.Constants.Constants.Intake#kSyncPeriodSeconds}. It reads both screw
    * encoders and both limit sensors, checks that each screw really turned as far as it was told,
    * and then either moves both on together or stops both.
+   *
+   * <p>In order: read the sensors, step the state machine, react to how the state changed
+   * (messages, homing), send the screw motors their commands, then gate the intake roller.
    */
   public void syncLoop() {
     if (m_sim != null) {
@@ -200,6 +244,7 @@ public class IntakeSubsystem extends SubsystemBase {
     readSensors();
     double now = Timer.getFPGATimestamp();
 
+    // The state before and after this loop's check, so the code below can see what just changed.
     State before = m_extension.state();
     State state;
     if (m_sensorsOk) {
@@ -210,6 +255,10 @@ public class IntakeSubsystem extends SubsystemBase {
       state = m_extension.state();
     }
 
+    // React to what just changed. Only one of these two runs per loop:
+    //  - just entered FAULT: tell the drive team which fault, with the numbers.
+    //  - just ended a move (anything else to REST): say how it ended, and home if it was a
+    //    retract that reached S1.
     if (state == State.FAULT && before != State.FAULT) {
       DriverStation.reportError(
           "Intake screws stopped, " + m_extension.fault() + ": " + m_extension.faultDetail()
@@ -217,6 +266,8 @@ public class IntakeSubsystem extends SubsystemBase {
               + kRightScrewId + ", front-left screw). Press extend or retract to re-align them.",
           false);
     } else if (before != State.REST && state == State.REST) {
+      // How the move ended. Timed out is reported over hit the soft limit; a move that ended on
+      // its sensor reports nothing.
       if (m_extension.lastMoveTimedOut()) {
         DriverStation.reportError(
             "Intake move timed out after " + kExtensionTimeoutSeconds + " s without its limit sensor.",
@@ -227,23 +278,36 @@ public class IntakeSubsystem extends SubsystemBase {
                 + " and kTravelRotations.",
             false);
       }
+      // Not part of the else-if above: this runs however the move ended. A retract that stopped
+      // on S1 is exactly at 0, so set the encoders there and count the intake as homed.
       if (before == State.RETRACTING && m_retracted) {
         zeroScrews();
         m_extension.setHomed(true);
       }
     }
+    // Home without a move when ALL of these are true: not homed yet, the readings are good, S1 is
+    // triggered, and nothing is moving (zeroing the encoders mid-move would jump the targets).
     if (!m_extension.isHomed() && m_sensorsOk && m_retracted && !m_extension.isDriving()) {
       // Sitting on S1 (e.g. the power-up read failed): that is home, no move needed.
       zeroScrews();
       m_extension.setHomed(true);
     }
+    // An extend press was refused since the last loop because the intake is not homed.
     if (m_extension.takeExtendRefused()) {
       DriverStation.reportWarning(
           "Intake not homed: extend ignored. Retract to the S1 sensor first.", false);
     }
 
+    // Send the screw motors their commands. Priority order, first match wins:
+    //   1. A jog is running and the state machine is not moving the screws: jog.
+    //   2. The state machine is moving the screws: go to its targets.
+    //   3. Otherwise: stop.
+    // A move started during a jog wins over the jog (case 2), because a jog is only a pit test.
     if (m_jogVolts != 0 && !m_extension.isDriving()) {
+      // The sensor in the direction of the jog: S2 jogging out, S1 jogging in.
       boolean atSensor = m_jogVolts > 0 ? m_extended : m_retracted;
+
+      // Jog only while the readings are good and that sensor has not triggered; otherwise stop.
       if (m_sensorsOk && !atSensor) {
         m_leftScrew.setControl(m_jog.withOutput(m_jogVolts));
         m_rightScrew.setControl(m_jog.withOutput(m_jogVolts));
@@ -263,7 +327,9 @@ public class IntakeSubsystem extends SubsystemBase {
       stopScrews();
     }
 
-    // Intake roller: only spin it once the intake is far enough out that the wheels clear.
+    // Intake roller: only spin it once the intake is far enough out that the wheels clear, and
+    // only on good readings. Otherwise it is held at 0 but the request is kept, so it starts by
+    // itself once the intake gets far enough out.
     m_intakeRollerAllowed =
         m_sensorsOk
             && intakeRollerAllowed(m_extension.isHomed(), m_extended, m_leftPos, m_rightPos);
@@ -276,9 +342,20 @@ public class IntakeSubsystem extends SubsystemBase {
    * <p>Fully extended (S2 closed) is always far enough. Otherwise the encoders decide, using the
    * screw that is further in, but only once the intake is homed. Before that, the encoder
    * position is a guess, so the roller waits.
+   *
+   * <p>Static and hardware-free so the unit tests can call it directly.
+   *
+   * @param homed the encoders' 0 is known to be fully retracted
+   * @param extendedSensor S2 is triggered
+   * @param leftPos left screw position, rotations
+   * @param rightPos right screw position, rotations
    */
   static boolean intakeRollerAllowed(
       boolean homed, boolean extendedSensor, double leftPos, double rightPos) {
+    // Checked in this order; the first that applies decides:
+    //   1. S2 triggered: allowed, even when not homed, because the sensor does not need the encoders.
+    //   2. Not homed: not allowed, because the encoder positions below are a guess.
+    //   3. Otherwise: allowed once the screw that is further in has passed the minimum extension.
     if (extendedSensor) {
       return true;
     }
@@ -297,12 +374,14 @@ public class IntakeSubsystem extends SubsystemBase {
     SmartDashboard.putBoolean("Intake/RollerAllowed", m_intakeRollerAllowed);
     SmartDashboard.putNumber(
         "Intake/ExtendedPercent", 100.0 * Math.min(m_leftPos, m_rightPos) / kTravelRotations);
+
     // Left = motor 20 (front-right screw), Right = motor 30 (front-left screw).
     SmartDashboard.putNumber("Intake/LeftPos", m_leftPos);
     SmartDashboard.putNumber("Intake/RightPos", m_rightPos);
     SmartDashboard.putNumber("Intake/Apart", m_leftPos - m_rightPos);
     SmartDashboard.putNumber("Intake/LeftTarget", m_extension.leftTarget());
     SmartDashboard.putNumber("Intake/RightTarget", m_extension.rightTarget());
+
     // Target speed this loop, rot/s: below kSyncSpeedRps when the sync is holding a screw back.
     SmartDashboard.putNumber("Intake/TargetRps", m_extension.leftVelocity());
     SmartDashboard.putBoolean("Intake/RetractedLimit", m_retracted);
@@ -318,6 +397,7 @@ public class IntakeSubsystem extends SubsystemBase {
    * so a test can start the next auto from a known state. Does nothing on the real robot.
    */
   public void simResetRetracted() {
+    // On the real robot there is no simulation to reset.
     if (m_sim == null) {
       return;
     }
@@ -357,9 +437,11 @@ public class IntakeSubsystem extends SubsystemBase {
    * nothing, so a retract that stopped early is not restarted every loop.
    */
   public void retractForShot() {
+    // Already retracted for this shot.
     if (m_holdingShotRetraction) {
       return;
     }
+    // Send it back out after the shot if it is out now, or was on its way out.
     m_restoreExtensionAfterShot = isExtended() || m_extension.state() == State.EXTENDING;
     m_holdingShotRetraction = true;
     retract();
@@ -367,9 +449,11 @@ public class IntakeSubsystem extends SubsystemBase {
 
   /** Extend again when the shot that retracted the intake had started extended. */
   public void restoreAfterShot() {
+    // This shot never retracted the intake (or it was already restored): nothing to undo.
     if (!m_holdingShotRetraction) {
       return;
     }
+    // Clear the shot memory first, then extend only if the shot started extended.
     m_holdingShotRetraction = false;
     boolean restore = m_restoreExtensionAfterShot;
     m_restoreExtensionAfterShot = false;
@@ -388,19 +472,23 @@ public class IntakeSubsystem extends SubsystemBase {
     m_restoreExtensionAfterShot = false;
   }
 
+  /** Ask for the intake roller to pull game pieces in. */
   public void intake() {
     // syncLoop() starts it once the intake is far enough out.
     m_intakeRollerRequest = kIntakeSpeed;
   }
 
+  /** Ask for the intake roller to push game pieces out. Gated the same way as {@link #intake()}. */
   public void reverseIntake() {
     m_intakeRollerRequest = -kIntakeSpeed;
   }
 
+  /** Run the storage roller at kStorageSpeed. Unlike the intake roller, it is not gated by the extension. */
   public void runStorage() {
     m_storageRoller.set(kStorageSpeed);
   }
 
+  /** Run the storage roller in reverse, at -kStorageSpeed. */
   public void reverseStorage() {
     m_storageRoller.set(-kStorageSpeed);
   }
@@ -454,30 +542,37 @@ public class IntakeSubsystem extends SubsystemBase {
         });
   }
 
+  /** Stop the extension where it is, and end right away. */
   public Command stopExtensionCommand() {
     return runOnce(this::stopExtension);
   }
 
+  /** Run the intake roller in for as long as this command runs. Does not stop it on end. */
   public Command intakeCommand() {
     return run(this::intake);
   }
 
+  /** Run the intake roller out for as long as this command runs. Does not stop it on end. */
   public Command reverseIntakeCommand() {
     return run(this::reverseIntake);
   }
 
+  /** Run the storage roller forward for as long as this command runs. Does not stop it on end. */
   public Command runStorageCommand() {
     return run(this::runStorage);
   }
 
+  /** Run the storage roller in reverse for as long as this command runs. Does not stop it on end. */
   public Command reverseStorageCommand() {
     return run(this::reverseStorage);
   }
 
+  /** Stop both rollers, and end right away. */
   public Command stopRollersCommand() {
     return runOnce(this::stopRollers);
   }
 
+  /** Stop the storage roller, and end right away. */
   public Command stopStorageCommand() {
     return runOnce(this::stopStorage);
   }
@@ -487,6 +582,10 @@ public class IntakeSubsystem extends SubsystemBase {
     return Commands.waitUntil(() -> !m_extension.isDriving());
   }
 
+  /**
+   * Read every intake sensor in one go and store the results in m_leftPos, m_rightPos,
+   * m_retracted, m_extended and m_sensorsOk.
+   */
   private void readSensors() {
     StatusCode status =
         BaseStatusSignal.refreshAll(
@@ -497,6 +596,7 @@ public class IntakeSubsystem extends SubsystemBase {
             m_retractedSignal,
             m_extendedSignal);
     m_sensorsOk = status.isOK();
+
     // Each position moved on to where the screw is now, from its age and the screw's speed, so the
     // two screws are compared at the same moment even when their reports arrived at different times.
     m_leftPos = BaseStatusSignal.getLatencyCompensatedValueAsDouble(m_leftPosSignal, m_leftVelSignal);
@@ -506,12 +606,14 @@ public class IntakeSubsystem extends SubsystemBase {
     m_extended = m_extendedSignal.getValue();
   }
 
+  /** Stop both screw motors (brake mode holds them). Does not change the state machine. */
   private void stopScrews() {
     // Each screw is stopped on its own; neither follows the other.
     m_leftScrew.setControl(m_neutral);
     m_rightScrew.setControl(m_neutral);
   }
 
+  /** Set both encoders to 0: fully retracted. */
   private void zeroScrews() {
     setScrews(0);
   }
@@ -540,6 +642,7 @@ public class IntakeSubsystem extends SubsystemBase {
     config.CurrentLimits.SupplyCurrentLimitEnable = true;
     config.CurrentLimits.SupplyCurrentLowerLimit = kSupplyCurrentLimitAmps;
     config.CurrentLimits.SupplyCurrentLowerTime = 0.0;
+    // Send it to the motor, and tell the drive team if that failed.
     StatusCode status = screw.getConfigurator().apply(config);
     if (!status.isOK()) {
       DriverStation.reportError(
@@ -561,6 +664,7 @@ public class IntakeSubsystem extends SubsystemBase {
     }
   }
 
+  /** The opposite motor direction. */
   private static InvertedValue flip(InvertedValue value) {
     return value == InvertedValue.Clockwise_Positive
         ? InvertedValue.CounterClockwise_Positive

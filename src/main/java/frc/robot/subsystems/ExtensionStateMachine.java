@@ -29,6 +29,7 @@ package frc.robot.subsystems;
  * travel. The caller marks it homed (and zeroes the encoders) when a retract reaches S1.
  */
 public final class ExtensionStateMachine {
+  /** What the extension is doing. See the class comment for each one. */
   public enum State {
     REST,
     EXTENDING,
@@ -37,25 +38,24 @@ public final class ExtensionStateMachine {
     FAULT
   }
 
-  private final ScrewSync m_sync;
-  private final double m_timeoutSeconds;
-  private final double m_unhomedStepRot;
+  private final ScrewSync m_sync;  // Moves the two screw targets and checks the screws follow them.
+  private final double m_timeoutSeconds;  // Longest one move (or one realign) may take before it is stopped, in seconds.
+  private final double m_unhomedStepRot;  // Furthest one retract request may move the screws while not homed, in rotations.
 
-  /** False until S1 has been seen since power-up. See the class comment. */
-  private boolean m_homed = true;
-  /** Set when an extend was refused because the intake is not homed. Cleared when read. */
-  private boolean m_extendRefused;
+  private boolean m_homed = true;  // False until S1 has been seen since power-up. See the class comment.
+  private boolean m_extendRefused;  // Set when an extend was refused because the intake is not homed. Cleared when read.
 
-  private State m_state = State.REST;
-  /** Direction to move once re-aligned: +1 extend, -1 retract. */
-  private int m_pendingDirection;
-  /** Direction of the last move, used to decide which screw is "ahead" after a fault. */
-  private int m_lastDirection = 1;
-  private double m_moveStartSeconds;
-  private boolean m_timedOut;
+  private State m_state = State.REST;  // The current state. Every boot starts at REST.
+  private int m_pendingDirection;  // Direction to move once re-aligned: +1 extend, -1 retract.
+  private int m_lastDirection = 1;  // Direction of the last move, used to decide which screw is "ahead" after a fault.
+  private double m_moveStartSeconds;  // When the current move (or realign) started, for the timeout.
+  private boolean m_timedOut;  // True when the last move ended on the timeout. Cleared by the next request.
+
+  /** True when the last move ran out of travel without its sensor. Cleared by the next request. */
   private boolean m_softLimitReached;
 
   /**
+   * @param config tuning numbers for the {@link ScrewSync} this class drives
    * @param timeoutSeconds last-resort cap on one move, in case every other check is fooled
    * @param unhomedStepRot furthest one retract request may move the screws while not homed
    */
@@ -86,6 +86,7 @@ public final class ExtensionStateMachine {
     return refused;
   }
 
+  /** The current state. */
   public State state() {
     return m_state;
   }
@@ -97,26 +98,32 @@ public final class ExtensionStateMachine {
         || m_state == State.REALIGNING;
   }
 
+  /** Where the left screw should be this loop, in rotations. Only meaningful while driving. */
   public double leftTarget() {
     return m_sync.leftTarget();
   }
 
+  /** Where the right screw should be this loop, in rotations. Only meaningful while driving. */
   public double rightTarget() {
     return m_sync.rightTarget();
   }
 
+  /** Feedforward for the left screw this loop, rotations per second. */
   public double leftVelocity() {
     return m_sync.leftVelocity();
   }
 
+  /** Feedforward for the right screw this loop, rotations per second. */
   public double rightVelocity() {
     return m_sync.rightVelocity();
   }
 
+  /** Why the last move faulted, or NONE. */
   public ScrewSync.Fault fault() {
     return m_sync.fault();
   }
 
+  /** The positions and targets at the last fault, for the Driver Station message. */
   public String faultDetail() {
     return m_sync.faultDetail();
   }
@@ -146,13 +153,28 @@ public final class ExtensionStateMachine {
   /** Stop where the screws are. A fault stays a fault, so the next move still re-aligns first. */
   public void stop() {
     m_sync.stop();
+
+    // Leave FAULT alone: stopping does not fix whatever caused it.
     if (m_state != State.FAULT) {
       m_state = State.REST;
     }
   }
 
   /**
-   * Run one check.
+   * Run one check. Called every sync check while the robot runs.
+   *
+   * <p>This never starts a move; only {@link #requestExtend} and {@link #requestRetract} do. It
+   * moves a running move on, or ends it. The checks run in priority order, and the first one that
+   * ends the move wins:
+   *
+   * <ol>
+   *   <li>Not moving (REST or FAULT): nothing to do.
+   *   <li>The limit sensor for the direction of travel triggered: done, REST.
+   *   <li>ScrewSync found a fault: FAULT.
+   *   <li>The move took too long: REST, with {@link #lastMoveTimedOut()} set.
+   *   <li>ScrewSync finished: a realign hands on to the requested move; a move ends in REST.
+   *   <li>Otherwise: keep going.
+   * </ol>
    *
    * @param leftPos left screw encoder, rotations, positive = out
    * @param rightPos right screw encoder, rotations, positive = out
@@ -167,11 +189,15 @@ public final class ExtensionStateMachine {
       boolean retractedLimit,
       boolean extendedLimit,
       double nowSeconds) {
+    // 1. Not moving: nothing to check. A FAULT stays a FAULT until the next request.
     if (!isDriving()) {
       return m_state;
     }
 
-    // The sensors end a move before anything else.
+    // 2. The sensors end a move before anything else, so a move that arrives counts as arrived
+    //    even if the screws drifted apart on the same loop. Only the sensor ahead counts: S2 while
+    //    extending, S1 while retracting. REALIGNING is never stopped here: it only moves one screw
+    //    a little, often while sitting on a sensor.
     if ((m_state == State.EXTENDING && extendedLimit)
         || (m_state == State.RETRACTING && retractedLimit)) {
       m_sync.stop();
@@ -179,12 +205,15 @@ public final class ExtensionStateMachine {
       return m_state;
     }
 
+    // 3. Let ScrewSync check the screws and move the targets on.
     ScrewSync.Result result = m_sync.step(leftPos, rightPos, nowSeconds);
     if (result == ScrewSync.Result.FAULT) {
       m_state = State.FAULT;
       return m_state;
     }
 
+    // 4. Last resort: the move has run too long. Checked after the fault, so a move that faults
+    //    and times out on the same loop is reported as the (more useful) fault.
     if (nowSeconds - m_moveStartSeconds > m_timeoutSeconds) {
       m_sync.stop();
       m_timedOut = true;
@@ -192,8 +221,13 @@ public final class ExtensionStateMachine {
       return m_state;
     }
 
+    // 5. ScrewSync finished. What that means depends on what was running:
+    //    - REALIGNING: the screws are lined up, so start the move that was asked for, unless its
+    //      sensor already shows it is there.
+    //    - EXTENDING / RETRACTING: the target reached the end of travel without the sensor.
     if (result == ScrewSync.Result.DONE) {
       if (m_state == State.REALIGNING) {
+        // The sensor for the requested direction: S2 for extend, S1 for retract.
         boolean alreadyThere = m_pendingDirection > 0 ? extendedLimit : retractedLimit;
         if (alreadyThere) {
           m_state = State.REST;
@@ -206,9 +240,30 @@ public final class ExtensionStateMachine {
         m_state = State.REST;
       }
     }
+    // 6. Still moving.
     return m_state;
   }
 
+  /**
+   * Shared body of {@link #requestExtend} and {@link #requestRetract}. Decides whether to ignore
+   * the request, realign first, or start the move. The checks run in priority order:
+   *
+   * <ol>
+   *   <li>Extend while not homed: refused.
+   *   <li>Already moving that way: ignored (holding a button calls this every loop).
+   *   <li>Already at the sensor, and not faulted or realigning: nothing to do, REST.
+   *   <li>Faulted, or the screws are out of line: realign first, then move.
+   *   <li>Already realigning (and now in line): keep realigning, then go the new way.
+   *   <li>At the sensor: REST. (A safety net; the checks above already catch this today.)
+   *   <li>Otherwise: start the move.
+   * </ol>
+   *
+   * @param direction +1 extend, -1 retract
+   * @param leftPos left screw encoder, rotations
+   * @param rightPos right screw encoder, rotations
+   * @param alreadyThere the sensor for this direction is triggered (S2 for extend, S1 for retract)
+   * @param nowSeconds current time
+   */
   private void request(
       int direction, double leftPos, double rightPos, boolean alreadyThere, double nowSeconds) {
     if (direction > 0 && !m_homed) {
@@ -216,10 +271,13 @@ public final class ExtensionStateMachine {
       m_extendRefused = true;
       return;
     }
-    State target = direction > 0 ? State.EXTENDING : State.RETRACTING;
+    State target = direction > 0 ? State.EXTENDING : State.RETRACTING;  // The state this request is asking for.
+
+    // Already doing exactly this: leave the running move alone.
     if (m_state == target) {
       return;
     }
+    // A new request: forget how the last move ended.
     m_timedOut = false;
     m_softLimitReached = false;
 
@@ -232,6 +290,10 @@ public final class ExtensionStateMachine {
       return;
     }
 
+    // Realign first when either is true:
+    //  - FAULT: the screws may be well apart, and the cause is unknown.
+    //  - the screws are further apart than the follow tolerance, which would slow the move from
+    //    its first step.
     boolean outOfLine = !m_sync.inLine(leftPos, rightPos);
     if (m_state == State.FAULT || outOfLine) {
       m_pendingDirection = direction;
@@ -245,6 +307,10 @@ public final class ExtensionStateMachine {
       m_pendingDirection = direction;
       return;
     }
+    // Safety net only: the checks above already cover this. Getting here means the state is not
+    // FAULT or REALIGNING (both returned above), and in any other state "already there" returned
+    // at the first sensor check. Kept so that a future change to those checks cannot start a move
+    // into a sensor that is already triggered.
     if (alreadyThere) {
       m_sync.stop();
       m_state = State.REST;
@@ -253,9 +319,20 @@ public final class ExtensionStateMachine {
     startSynced(direction, leftPos, rightPos, nowSeconds);
   }
 
+  /**
+   * Start a synced move in one direction, setting how far it may go.
+   *
+   * @param direction +1 extend, -1 retract
+   * @param leftPos left screw encoder, rotations
+   * @param rightPos right screw encoder, rotations
+   * @param nowSeconds current time
+   */
   private void startSynced(int direction, double leftPos, double rightPos, double nowSeconds) {
     m_lastDirection = direction;
     m_moveStartSeconds = nowSeconds;
+
+    // Retracting while not homed: the encoders' 0 is a guess, so allow only one short step in.
+    // Every other move uses the full travel limits.
     if (direction < 0 && !m_homed) {
       // Same start point ScrewSync uses for a retract: the screw that is further out.
       double start = Math.max(leftPos, rightPos);
