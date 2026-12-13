@@ -183,11 +183,14 @@ public class ScoreHubCommand extends Command {
     } else {
       outtake.stopShooter();
     }
+    // The storage rollers run with the indexer, so balls keep coming to it while it feeds.
     boolean feeding = atTargetRpm;
     if (feeding) {
       outtake.index();
+      intake.runStorage();
     } else {
       outtake.stopIndexer();
+      intake.stopStorage();
     }
 
     drivetrain.setControl(
@@ -206,6 +209,7 @@ public class ScoreHubCommand extends Command {
   public void end(boolean interrupted) {
     outtake.stopShooter();
     outtake.stopIndexer();
+    intake.stopStorage();
     intake.restoreAfterShot();
     SmartDashboard.putBoolean("Score/Feeding", false);
   }

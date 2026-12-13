@@ -195,8 +195,12 @@ public class RobotContainer {
             slowSpeed));
     controller.b().whileTrue(m_outtake.indexCommand())
         .onFalse(m_outtake.stopIndexerCommand());
+    // Reverse the storage rollers with the indexer, so a ball backed out of the indexer isn't
+    // pushed against rollers that are still feeding it (or stopped).
     controller.x().whileTrue(m_outtake.reverseIndexCommand())
         .whileFalse(m_outtake.stopIndexerCommand());
+    controller.x().whileTrue(m_intake.reverseStorageCommand())
+        .onFalse(m_intake.runOnce(m_intake::stopStorage));
   }
 
   public Command getAutonomousCommand() {

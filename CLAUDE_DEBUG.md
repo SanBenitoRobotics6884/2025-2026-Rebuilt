@@ -112,6 +112,17 @@ How a move works now:
 
 ## Open items
 
+- **Storage roller motor 40 ("Rollers Motor") doesn't turn**, from Tuner or from the code (B
+  runs the indexer but not the rollers). It is on the CAN bus and blinks from Tuner. Nothing in
+  the code limits it, and the code never applies a config to it, so whatever settings are saved
+  on the motor apply. Next: watch its LEDs while holding B, run Self Test in Tuner, check its
+  saved soft limits / limit switches / peak duty cycle (or factory-default it), and check it
+  turns by hand.
+- **Rollers with the indexer (committed 2026-12-13, not yet tested on the robot):** the
+  right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
+  with the indexer. B and the autos already ran both. Test once motor 40 works.
+- **Indexer (33):** coupler being installed; not yet run.
+- **Spin direction** and the first floor drive (see the swerve alignment note below).
 - **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
   Mechanical fix (bearing or bushing at the free end). Could slow the last few rotations of a
   retract in code if needed.
@@ -140,7 +151,11 @@ How a move works now:
   FL, FR, BL, BR) were FL 0.0°, FR -81.9°, BL -0.2°, BR -180.2°. New offset = old offset -
   measured angle (in rotations): FR 0.134765 → 0.362304, BR 0.021240 → -0.478271. On blocks,
   both left wheels then ran backwards: `kInvertLeftSide` false → true. All four now run forward.
-  Sideways and spin-in-place weren't checked yet.
+  On blocks the log then showed sideways left/right with all four wheels within 1° of their
+  targets, and a clockwise spin with each wheel tangent to its corner (FL 315°, FR 225°, BL 45°,
+  BR 135°). Still to confirm: which way the right stick was twisted for that spin. A left twist
+  should turn the robot counterclockwise; if it turned clockwise, the turn sign in the drive
+  command is backwards. Not yet driven on the floor.
 - To list every device on the CAN bus from the Mac:
   `curl -s "http://10.68.84.2:1250/?action=getdevices"` (Phoenix diagnostic server, JSON).
 
