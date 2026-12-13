@@ -134,6 +134,13 @@ How a move works now:
 - The front-left Talons' names were swapped in Phoenix Tuner (fixed there). The code was right:
   FL drive = 2, steer = 1, which breaks the odd-drive / even-steer pattern of the other modules.
   `SWERVE-DEBUG.md` lists FL as drive 1, steer 2, which is out of date.
+- **Swerve alignment (2026-12-12).** With all wheels straight and every bevel gear facing the
+  same side, the recorded module angles (`NT:/DriveState/ModuleStates` in the .wpilog, a
+  `SwerveModuleState[]` struct array: 16 bytes per module, speed then angle in radians, order
+  FL, FR, BL, BR) were FL 0.0°, FR -81.9°, BL -0.2°, BR -180.2°. New offset = old offset -
+  measured angle (in rotations): FR 0.134765 → 0.362304, BR 0.021240 → -0.478271. On blocks,
+  both left wheels then ran backwards: `kInvertLeftSide` false → true. All four now run forward.
+  Sideways and spin-in-place weren't checked yet.
 - To list every device on the CAN bus from the Mac:
   `curl -s "http://10.68.84.2:1250/?action=getdevices"` (Phoenix diagnostic server, JSON).
 

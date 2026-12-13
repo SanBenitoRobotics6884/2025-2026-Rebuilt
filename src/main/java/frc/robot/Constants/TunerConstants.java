@@ -99,7 +99,9 @@ public class TunerConstants {
     private static final double kSteerGearRatio = 21.428571428571427;
     private static final Distance kWheelRadius = Inches.of(2);
 
-    private static final boolean kInvertLeftSide = false;
+    // Drive motor direction per side. Checked on blocks 2026-12-12, with the encoder offsets set
+    // for all bevel gears facing the same side: left was false and both left wheels ran backwards.
+    private static final boolean kInvertLeftSide = true;
     private static final boolean kInvertRightSide = true;
 
     private static final int kPigeonId = 13;
@@ -155,7 +157,8 @@ public class TunerConstants {
     private static final int kFrontRightDriveMotorId = 3;
     private static final int kFrontRightSteerMotorId = 4;
     private static final int kFrontRightEncoderId = 25;
-    private static final Angle kFrontRightEncoderOffset = Rotations.of(0.13476525);
+    // Re-measured 2026-12-12 with all wheels straight, bevel gears facing the same side.
+    private static final Angle kFrontRightEncoderOffset = Rotations.of(0.362304);
     private static final boolean kFrontRightSteerMotorInverted = true;
     private static final boolean kFrontRightEncoderInverted = false;
 
@@ -177,7 +180,9 @@ public class TunerConstants {
     private static final int kBackRightDriveMotorId = 7;
     private static final int kBackRightSteerMotorId = 8;
     private static final int kBackRightEncoderId = 9;
-    private static final Angle kBackRightEncoderOffset = Rotations.of(0.021240234375);
+    // Re-measured 2026-12-12: was exactly half a turn off (0.021240234375), so this module drove
+    // backwards relative to the others.
+    private static final Angle kBackRightEncoderOffset = Rotations.of(-0.478271);
     private static final boolean kBackRightSteerMotorInverted = true;
     private static final boolean kBackRightEncoderInverted = false;
 
