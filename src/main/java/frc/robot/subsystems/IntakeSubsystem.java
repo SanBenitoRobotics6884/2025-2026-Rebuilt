@@ -13,6 +13,7 @@ import com.ctre.phoenix6.configs.CANdiConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.controls.PositionVoltage;
+import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.CANdi;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.InvertedValue;
@@ -22,6 +23,7 @@ import com.ctre.phoenix6.signals.S1StateValue;
 import com.ctre.phoenix6.signals.S2StateValue;
 
 import edu.wpi.first.units.measure.Angle;
+import edu.wpi.first.units.measure.AngularVelocity;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
 import edu.wpi.first.wpilibj.Timer;
@@ -51,10 +53,21 @@ public class IntakeSubsystem extends SubsystemBase {
   private final StatusSignal<S2StateValue> m_s2StateSignal = m_candi.getS2State();
   private final StatusSignal<Angle> m_leftPosSignal = m_leftScrew.getPosition();
   private final StatusSignal<Angle> m_rightPosSignal = m_rightScrew.getPosition();
+  // Velocities only to correct each position for how old it is (see readSensors).
+  private final StatusSignal<AngularVelocity> m_leftVelSignal = m_leftScrew.getVelocity();
+  private final StatusSignal<AngularVelocity> m_rightVelSignal = m_rightScrew.getVelocity();
 
   private final PositionVoltage m_leftRequest = new PositionVoltage(0).withSlot(0);
   private final PositionVoltage m_rightRequest = new PositionVoltage(0).withSlot(0);
   private final NeutralOut m_neutral = new NeutralOut();
+  private final VoltageOut m_jog = new VoltageOut(0);
+
+  /**
+   * Pit test only: volts to put on both screws, positive = out, or 0 for none. Set by
+   * {@link #jogCommand}. Bypasses the sync, fault and homing checks; only the limit sensor in the
+   * direction of travel stops it.
+   */
+  private double m_jogVolts;
 
   private final ExtensionStateMachine m_extension =
       new ExtensionStateMachine(
@@ -100,13 +113,13 @@ public class IntakeSubsystem extends SubsystemBase {
     configureScrew(m_rightScrew, rightInverted);
     configureCandi();
 
-    // Fresh readings for every sync check.
+    // Fresh readings for every sync check. The screw encoders report faster than the check runs:
+    // at the same rate, the two drift in and out of step, so a check sometimes gets the previous
+    // report again and the screws look up to half a rotation apart for one loop.
     BaseStatusSignal.setUpdateFrequencyForAll(
-        1.0 / kSyncPeriodSeconds,
-        m_leftPosSignal,
-        m_rightPosSignal,
-        m_retractedSignal,
-        m_extendedSignal);
+        kScrewSignalHz, m_leftPosSignal, m_rightPosSignal, m_leftVelSignal, m_rightVelSignal);
+    BaseStatusSignal.setUpdateFrequencyForAll(
+        1.0 / kSyncPeriodSeconds, m_retractedSignal, m_extendedSignal);
 
     // Both encoders start equal, so the screws are compared turn for turn from power-up. The first
     // retract that reaches S1 sets both to 0 again.
@@ -126,15 +139,33 @@ public class IntakeSubsystem extends SubsystemBase {
                 IntakeSim.startRotationsFromEnvironment())
             : null;
 
-    // 0 only means "retracted" if the intake was retracted at power-up. If S1 is not closed (or
-    // can't be read), retract walks in a few rotations per press until S1 homes it.
+    // Where the intake is at power-up decides whether the encoders mean anything:
+    // - On S1: fully retracted, so 0 is right. Homed.
+    // - On S2: fully extended, the usual state after a match. Set both encoders to the full
+    //   travel and call it homed, so one retract press brings it all the way in (S1 then sets the
+    //   exact 0). kTravelRotations is at the outer end of where S2 sits, so if the intake is
+    //   really a little further in, S1 is just reached sooner.
+    // - Both closed: a sensor is wrong. Neither, or a sensor can't be read: somewhere in between.
+    //   Not homed: extend is refused and retract walks in a few rotations per press until S1.
     boolean atRetracted = m_retractedSignal.waitForUpdate(0.25).getValue();
-    boolean homed = m_retractedSignal.getStatus().isOK() && atRetracted;
-    m_extension.setHomed(homed);
-    if (!homed) {
+    boolean s1Ok = m_retractedSignal.getStatus().isOK();
+    boolean atExtended = m_extendedSignal.waitForUpdate(0.25).getValue();
+    boolean s2Ok = m_extendedSignal.getStatus().isOK();
+    String notHomedWhy = null;
+    if (!s1Ok || !s2Ok) {
+      notHomedWhy = "a limit sensor could not be read at power-up";
+    } else if (atRetracted && atExtended) {
+      notHomedWhy = "both limit sensors (S1 and S2) read triggered at power-up; check them";
+    } else if (atExtended) {
+      setScrews(kTravelRotations);
+    } else if (!atRetracted) {
+      notHomedWhy = "it was between the sensors (S1 and S2) at power-up";
+    }
+    m_extension.setHomed(notHomedWhy == null);
+    if (notHomedWhy != null) {
       DriverStation.reportWarning(
-          "Intake not homed: it was not at the retracted sensor (S1) at power-up. Press retract"
-              + " to walk it in " + kUnhomedRetractStepRot + " rotations at a time until S1.",
+          "Intake not homed: " + notHomedWhy + ". Press retract to walk it in "
+              + kUnhomedRetractStepRot + " rotations at a time until S1.",
           false);
     }
   }
@@ -208,7 +239,15 @@ public class IntakeSubsystem extends SubsystemBase {
           "Intake not homed: extend ignored. Retract to the S1 sensor first.", false);
     }
 
-    if (m_extension.isDriving()) {
+    if (m_jogVolts != 0 && !m_extension.isDriving()) {
+      boolean atSensor = m_jogVolts > 0 ? m_extended : m_retracted;
+      if (m_sensorsOk && !atSensor) {
+        m_leftScrew.setControl(m_jog.withOutput(m_jogVolts));
+        m_rightScrew.setControl(m_jog.withOutput(m_jogVolts));
+      } else {
+        stopScrews();
+      }
+    } else if (m_extension.isDriving()) {
       m_leftScrew.setControl(
           m_leftRequest
               .withPosition(m_extension.leftTarget())
@@ -260,6 +299,8 @@ public class IntakeSubsystem extends SubsystemBase {
     SmartDashboard.putNumber("Intake/Apart", m_leftPos - m_rightPos);
     SmartDashboard.putNumber("Intake/LeftTarget", m_extension.leftTarget());
     SmartDashboard.putNumber("Intake/RightTarget", m_extension.rightTarget());
+    // Target speed this loop, rot/s: below kSyncSpeedRps when the sync is holding a screw back.
+    SmartDashboard.putNumber("Intake/TargetRps", m_extension.leftVelocity());
     SmartDashboard.putBoolean("Intake/RetractedLimit", m_retracted);
     SmartDashboard.putBoolean("Intake/ExtendedLimit", m_extended);
     SmartDashboard.putBoolean("Intake/SensorsOK", m_sensorsOk);
@@ -392,6 +433,23 @@ public class IntakeSubsystem extends SubsystemBase {
     return retractCommand().andThen(waitUntilStopped());
   }
 
+  /**
+   * Pit test: turn both screws at a fixed low voltage for as long as this runs, positive = out.
+   * For checking motor directions. No syncing or fault checks, so watch it: it only stops itself
+   * at the limit sensor in the direction it is going.
+   */
+  public Command jogCommand(double volts) {
+    return startEnd(
+        () -> {
+          stopExtension();
+          m_jogVolts = volts;
+        },
+        () -> {
+          m_jogVolts = 0;
+          stopScrews();
+        });
+  }
+
   public Command stopExtensionCommand() {
     return runOnce(this::stopExtension);
   }
@@ -428,10 +486,18 @@ public class IntakeSubsystem extends SubsystemBase {
   private void readSensors() {
     StatusCode status =
         BaseStatusSignal.refreshAll(
-            m_leftPosSignal, m_rightPosSignal, m_retractedSignal, m_extendedSignal);
+            m_leftPosSignal,
+            m_rightPosSignal,
+            m_leftVelSignal,
+            m_rightVelSignal,
+            m_retractedSignal,
+            m_extendedSignal);
     m_sensorsOk = status.isOK();
-    m_leftPos = m_leftPosSignal.getValueAsDouble();
-    m_rightPos = m_rightPosSignal.getValueAsDouble();
+    // Each position moved on to where the screw is now, from its age and the screw's speed, so the
+    // two screws are compared at the same moment even when their reports arrived at different times.
+    m_leftPos = BaseStatusSignal.getLatencyCompensatedValueAsDouble(m_leftPosSignal, m_leftVelSignal);
+    m_rightPos =
+        BaseStatusSignal.getLatencyCompensatedValueAsDouble(m_rightPosSignal, m_rightVelSignal);
     m_retracted = m_retractedSignal.getValue();
     m_extended = m_extendedSignal.getValue();
   }
@@ -443,10 +509,15 @@ public class IntakeSubsystem extends SubsystemBase {
   }
 
   private void zeroScrews() {
-    m_leftScrew.setPosition(0);
-    m_rightScrew.setPosition(0);
-    m_leftPos = 0;
-    m_rightPos = 0;
+    setScrews(0);
+  }
+
+  /** Set both encoders to the same position, in rotations. */
+  private void setScrews(double rotations) {
+    m_leftScrew.setPosition(rotations);
+    m_rightScrew.setPosition(rotations);
+    m_leftPos = rotations;
+    m_rightPos = rotations;
   }
 
   /**

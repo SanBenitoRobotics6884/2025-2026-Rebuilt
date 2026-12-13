@@ -20,6 +20,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
 import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Direction;
+import frc.robot.Constants.Constants;
 import frc.robot.Constants.TunerConstants;
 import frc.robot.commands.ScoreHubCommand;
 import frc.robot.subsystems.CommandSwerveDrivetrain;
@@ -90,6 +91,16 @@ public class RobotContainer {
 
     autoChooser = AutoBuilder.buildAutoChooser();
     SmartDashboard.putData("Auto Chooser", autoChooser);
+    // Pit-test buttons, so the intake can be moved without a controller. They do the same as
+    // D-pad down / up, and only run while the robot is enabled.
+    SmartDashboard.putData("Intake/Extend", m_intake.extendCommand().withName("Extend"));
+    SmartDashboard.putData("Intake/Retract", m_intake.retractCommand().withName("Retract"));
+    SmartDashboard.putData("Intake/Stop", m_intake.stopExtensionCommand().withName("Stop"));
+    // Direction check: both screws turn at a low fixed voltage until you cancel the command.
+    SmartDashboard.putData(
+        "Intake/Jog Out", m_intake.jogCommand(Constants.Intake.kJogVolts).withName("Jog Out"));
+    SmartDashboard.putData(
+        "Intake/Jog In", m_intake.jogCommand(-Constants.Intake.kJogVolts).withName("Jog In"));
     configureBindings();
   }
 

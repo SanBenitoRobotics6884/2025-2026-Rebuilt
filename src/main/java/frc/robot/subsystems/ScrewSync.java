@@ -8,8 +8,8 @@ package frc.robot.subsystems;
  * Keeps the two intake lead screws turning together, turn for turn.
  *
  * <p>Both screws are position-controlled to targets that this class moves a small step at a time.
- * Before every step it checks each screw's own encoder. The target only moves on once BOTH screws
- * have actually reached it, so the faster screw waits for the slower one. If a screw falls too
+ * Before every step it checks each screw's own encoder. The target slows down, and stops if need
+ * be, while the screws get apart or either trails it far, so the faster screw waits for the slower one. If a screw falls too
  * far behind, the two drift too far apart, or nothing moves for too long, {@link #step} reports a
  * {@link Fault} and the caller stops both motors.
  *
@@ -66,7 +66,8 @@ public final class ScrewSync {
 
     /**
      * @param speedRps how fast the target moves while both screws keep up
-     * @param followTolerance both screws must be this close to the target before it moves on
+     * @param followTolerance the target moves at full speed while the screws are within this of
+     *     each other, slows as they get further apart, and stops at twice this
      * @param syncFault fault when the screws are further apart than this
      * @param trackingFault fault when a screw is further than this from its target
      * @param debounceSeconds a fault condition must last this long, so one noisy reading can't trip it
@@ -121,6 +122,8 @@ public final class ScrewSync {
 
   private double m_lastTime = Double.NaN;
   private double m_lastAdvanceTime;
+  /** How far the target has moved since m_lastAdvanceTime was last set, in rotations. */
+  private double m_advancedSince;
   private double m_badSince = Double.NaN;
 
   public ScrewSync(Config config) {
@@ -281,20 +284,31 @@ public final class ScrewSync {
       return stepRealign(leftPos, rightPos, leftArrived, rightArrived, dt, now);
     }
 
-    // 2. Advance only when both screws are on target. Otherwise hold so the slow one catches up.
+    // 2. Advance at a speed set mainly by how far apart the two screws are: full speed while they
+    //    are within the follow tolerance of each other, slowing to a stop at twice that, so the
+    //    faster screw waits for the slower one. Trailing the target only slows it once a screw is
+    //    a third of the way to the tracking fault (stopping at two thirds): a screw that keeps up
+    //    still trails a little, because its reading is a loop old and kP needs some error to push.
+    //    Smooth slowing, not stop and start, so the motors don't jerk.
     double limit = m_direction > 0 ? m_maxTarget : m_minTarget;
     boolean atLimit = m_direction > 0 ? m_leftTarget >= limit : m_leftTarget <= limit;
     if (atLimit) {
       return leftArrived && rightArrived ? Result.DONE : Result.RUNNING;
     }
-    if (leftArrived && rightArrived && dt > 0) {
-      double next = m_leftTarget + m_direction * m_config.speedRps * dt;
+    double lagStart = m_config.trackingFault / 3;
+    double speed =
+        m_config.speedRps
+            * Math.min(
+                pace(Math.abs(apart), m_config.followTolerance),
+                pace(Math.max(behind(leftErr), behind(rightErr)), lagStart));
+    if (speed > 0 && dt > 0) {
+      double next = m_leftTarget + m_direction * speed * dt;
       next = m_direction > 0 ? Math.min(next, limit) : Math.max(next, limit);
       m_leftTarget = next;
       m_rightTarget = next;
-      m_leftVelocity = m_direction * m_config.speedRps;
+      m_leftVelocity = m_direction * speed;
       m_rightVelocity = m_leftVelocity;
-      m_lastAdvanceTime = now;
+      advanced(speed * dt, now);
     }
     return Result.RUNNING;
   }
@@ -303,17 +317,17 @@ public final class ScrewSync {
       double leftPos, double rightPos, boolean leftArrived, boolean rightArrived, double dt, double now) {
     double movingPos = m_realignMovesLeft ? leftPos : rightPos;
     double movingTarget = m_realignMovesLeft ? m_leftTarget : m_rightTarget;
-    boolean movingArrived = m_realignMovesLeft ? leftArrived : rightArrived;
 
     if (Math.abs(movingPos - m_realignGoal) <= m_config.followTolerance
         && Math.abs(movingTarget - m_realignGoal) < 1e-9) {
       m_mode = Mode.IDLE;
       return Result.DONE;
     }
-    if (movingArrived && dt > 0) {
-      double next = movingTarget + m_direction * m_config.speedRps * dt;
+    double speed = m_config.speedRps * pace(behind(movingPos - movingTarget), m_config.followTolerance);
+    if (speed > 0 && dt > 0) {
+      double next = movingTarget + m_direction * speed * dt;
       next = m_direction > 0 ? Math.min(next, m_realignGoal) : Math.max(next, m_realignGoal);
-      double velocity = m_direction * m_config.speedRps;
+      double velocity = m_direction * speed;
       if (m_realignMovesLeft) {
         m_leftTarget = next;
         m_leftVelocity = velocity;
@@ -321,9 +335,32 @@ public final class ScrewSync {
         m_rightTarget = next;
         m_rightVelocity = velocity;
       }
-      m_lastAdvanceTime = now;
+      advanced(speed * dt, now);
     }
     return Result.RUNNING;
+  }
+
+  /**
+   * Count a move of the target toward progress. Only a full follow tolerance of movement resets
+   * the no-progress timer: a target slowed to a crawl behind a jammed screw keeps creeping by ever
+   * smaller amounts, and that must still end in NO_PROGRESS.
+   */
+  private void advanced(double distance, double now) {
+    m_advancedSince += distance;
+    if (m_advancedSince >= m_config.followTolerance) {
+      m_advancedSince = 0;
+      m_lastAdvanceTime = now;
+    }
+  }
+
+  /** How far a screw trails its target in the direction of travel. 0 if it is level or ahead. */
+  private double behind(double error) {
+    return Math.max(0, -m_direction * error);
+  }
+
+  /** Fraction of full speed: 1 while {@code amount} is up to {@code start}, falling to 0 at twice that. */
+  private static double pace(double amount, double start) {
+    return Math.max(0, Math.min(1, (2 * start - amount) / start));
   }
 
   private void begin(Mode mode, double now) {
@@ -332,6 +369,7 @@ public final class ScrewSync {
     m_faultDetail = "";
     m_lastTime = now;
     m_lastAdvanceTime = now;
+    m_advancedSince = 0;
     m_badSince = Double.NaN;
     m_leftVelocity = 0;
     m_rightVelocity = 0;

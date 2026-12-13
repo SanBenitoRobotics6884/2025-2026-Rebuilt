@@ -6,6 +6,8 @@ package frc.robot;
 
 import com.ctre.phoenix6.HootAutoReplay;
 
+import edu.wpi.first.wpilibj.DataLogManager;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.TimedRobot;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
@@ -22,6 +24,10 @@ public class Robot extends TimedRobot {
       .withJoystickReplay();
 
   public Robot() {
+    // Record every dashboard value, enable/disable and the controller inputs to a .wpilog file on
+    // the roboRIO (/home/lvuser/logs), so a test run can be looked at afterwards.
+    DataLogManager.start();
+    DriverStation.startDataLog(DataLogManager.getLog());
     robotContainer = new RobotContainer();
     // Check the two intake lead screws every kSyncPeriodSeconds, separately from the main loop, so
     // a jam on one screw stops both quickly even if the command scheduler runs long.

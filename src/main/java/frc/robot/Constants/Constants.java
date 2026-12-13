@@ -190,16 +190,24 @@ public final class Constants {
 
     /**
      * Which way the left screw motor counts as positive. Positive must mean the intake moves OUT.
-     * If {@code Intake/LeftPos} goes negative while extending, flip this.
+     * The encoder flips with this setting, so the dashboard can't show it wrong: watch the shaft.
+     * If it turns inward on extend, flip this. Set on the robot 2026-12-11 (motor 20 ran inward).
      */
-    public static final InvertedValue kLeftScrewInverted = InvertedValue.CounterClockwise_Positive;
+    public static final InvertedValue kLeftScrewInverted = InvertedValue.Clockwise_Positive;
 
     /**
-     * How the right screw turns relative to the left. {@code Opposed} matches the original code,
-     * which always commanded the right screw opposite the left. If {@code Intake/RightPos} goes
-     * negative while extending, change this to {@code Aligned}.
+     * How the right screw turns relative to the left: {@code Aligned} gives it the same
+     * kLeftScrewInverted, {@code Opposed} the other one. Checked on the robot 2026-12-11: the
+     * right motor (Clockwise_Positive) already turned outward, so flipping the left needed this
+     * changed to Aligned to leave the right as it was. Watch the shaft, not the dashboard.
      */
-    public static final MotorAlignmentValue kRightScrewAlignment = MotorAlignmentValue.Opposed;
+    public static final MotorAlignmentValue kRightScrewAlignment = MotorAlignmentValue.Aligned;
+
+    /**
+     * Volts for the pit-test Jog Out / Jog In dashboard buttons. About 1 V turns a free Kraken
+     * around 8 rot/s (kScrewKv), slow enough to see which way each shaft turns.
+     */
+    public static final double kJogVolts = 1.0;
 
     /** Position gain for each screw, volts per rotation of error. */
     public static final double kScrewKp = 2.0;
@@ -249,8 +257,20 @@ public final class Constants {
      */
     public static final double kTravelMarginRot = 0.5;
 
-    /** Both screws must be within this many rotations of the target before it moves on. */
+    /**
+     * The shared target moves at full speed while the two screws are within this many rotations of
+     * each other, slows as they get further apart, and stops at twice this. (Trailing the target
+     * only slows it from kTrackingFaultRot / 3.) Pacing on the target error alone was too strict:
+     * a screw that keeps up still reads a loop or two behind (15 rps x 10 ms = 0.15 rot), so moves
+     * jittered and took 6-8 s instead of 4.
+     */
     public static final double kFollowToleranceRot = 0.25;
+
+    /**
+     * How often each screw motor reports its position and velocity, Hz. Must be well above the
+     * sync check rate (1 / kSyncPeriodSeconds = 100 Hz) so every check gets a fresh reading.
+     */
+    public static final double kScrewSignalHz = 250.0;
 
     /** Stop both screws when they are further apart than this, in rotations. */
     public static final double kSyncFaultRot = 1.0;

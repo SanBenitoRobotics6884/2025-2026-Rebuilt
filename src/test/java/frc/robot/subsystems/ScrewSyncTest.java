@@ -83,9 +83,45 @@ class ScrewSyncTest {
       assertEquals(Result.RUNNING, p.tick());
       worst = Math.max(worst, Math.abs(p.left - p.right));
     }
-    // The target only moves once both are within 0.25 of it, then moves one 10 ms step (0.1).
-    assertTrue(worst <= 0.25 + 0.1 + 1e-9, "screws drifted " + worst);
+    // The target slows as the slow screw trails it and stops at twice the 0.25 tolerance, so the
+    // two never get further apart than that plus one 10 ms step (0.1).
+    assertTrue(worst <= 2 * 0.25 + 0.1 + 1e-9, "screws drifted " + worst);
     assertTrue(p.left > 10, "should still make progress, at the slow screw's speed");
+  }
+
+  @Test
+  void lateReadingsDoNotStopAndStartTheTarget() {
+    // On the robot each position reading is a loop or two old, so a screw that is keeping up
+    // looks up to 0.3 rotation behind at 15 rot/s. The target must keep moving through that,
+    // or the motors lose their feedforward every few loops and jerk.
+    ScrewSync sync =
+        new ScrewSync(new ScrewSync.Config(15.0, 0.25, 1.0, 1.5, 0.03, 0.5, -5.0, 75.0));
+    sync.startSynced(0, 0, 1, 0);
+    double[] seen = new double[3]; // positions the screws really had, oldest first
+    double now = 0;
+    for (int i = 0; i < 200; i++) {
+      now += kDt;
+      assertEquals(Result.RUNNING, sync.step(seen[0], seen[0], now));
+      assertTrue(sync.leftVelocity() > 0, "target stopped at loop " + i);
+      seen[0] = seen[1];
+      seen[1] = seen[2];
+      seen[2] = sync.leftTarget(); // the screws follow the target exactly, just reported late
+    }
+  }
+
+  @Test
+  void bothTrailingTheTargetTogetherKeepsFullSpeed() {
+    // Both screws half a rotation behind the target but level with each other: that is normal
+    // following lag, not a sync problem, so the target keeps full speed.
+    ScrewSync sync = new ScrewSync(config());
+    sync.startSynced(0, 0, 1, 0);
+    double now = 0;
+    for (int i = 0; i < 100; i++) {
+      now += kDt;
+      double pos = Math.max(0, sync.leftTarget() - 0.5);
+      assertEquals(Result.RUNNING, sync.step(pos, pos, now));
+    }
+    assertEquals(10.0, sync.leftVelocity(), 1e-9);
   }
 
   @Test
@@ -98,8 +134,10 @@ class ScrewSyncTest {
     Result result = p.runUntilNotRunning(2.0);
     assertEquals(Result.FAULT, result);
     assertEquals(Mode.IDLE, p.sync.mode());
-    // The free screw went no further than the follow tolerance past the jammed one.
-    assertTrue(p.left - rightAtJam <= 0.25 + 0.2 + 1e-9, "left ran on to " + p.left);
+    // The target slows to a stop once the jammed screw trails it by twice the follow tolerance,
+    // so the free screw went no further than that past the jammed one (and well short of the
+    // 1.0 rotation SCREWS_APART limit).
+    assertTrue(p.left - rightAtJam <= 2 * 0.25 + 0.2 + 1e-9, "left ran on to " + p.left);
   }
 
   @Test

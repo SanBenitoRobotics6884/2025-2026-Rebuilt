@@ -223,6 +223,15 @@ public final class ExtensionStateMachine {
     m_timedOut = false;
     m_softLimitReached = false;
 
+    // Already at the sensor this request heads for: nothing to do, not even line the screws up.
+    // They often settle a few tenths of a rotation apart after a move, and realigning here would
+    // turn one of them by that much for a press that should do nothing. A fault still realigns.
+    if (alreadyThere && m_state != State.FAULT && m_state != State.REALIGNING) {
+      m_sync.stop();
+      m_state = State.REST;
+      return;
+    }
+
     boolean outOfLine = !m_sync.inLine(leftPos, rightPos);
     if (m_state == State.FAULT || outOfLine) {
       m_pendingDirection = direction;

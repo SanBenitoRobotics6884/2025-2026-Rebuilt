@@ -1,143 +1,135 @@
 # Intake bring-up debug notes (handoff)
 
-Written 2026-12-09 to hand off an intake debugging session to a new Claude session.
-State is as of the last robot test on 2026-12-04, unless noted.
+Handoff notes for the next Claude session working on the intake. First written 2026-12-09,
+rewritten 2026-12-12 after a full day of robot testing.
 
 ## Context
 
 - Repo: `SanBenitoRobotics6884/2025-2026-Rebuilt`, branch **`quadecnm/intake_sensors_test`**.
   This is FRC team 6884 work, done on personal accounts only (keep it off work machines and
   work resources).
-- Robot code is built and deployed from a team Windows laptop (WPILib 2026, Phoenix 6
-  26.3.1.0 firmware, Phoenix Tuner X 2026.4.2.0). Edits get to that laptop by pushing to
-  this branch and running `git pull` there.
-- Status: the CANdi limit sensors are fixed. **The open problem is that the right screw
-  motor (TalonFX 30) won't turn.** See "Open problem".
+- WPILib 2026, Phoenix 6 26.3 (library 26.3.0, firmware 26.3.1.0), Phoenix Tuner X 2026.4.2.0.
+- **Status: the intake works.** Extend and retract each take 3.9 s (full speed), run smoothly
+  with the two screws within about 0.2 rot of each other, and home correctly from S1, from
+  S2, and from in between. See "Open items" for what is left.
 
-## Intake hardware and code, in brief
+## How we work (important)
+
+- **Develop, build and deploy from the Mac.** The district locks down Windows laptops, so
+  Claude can't be used there. `JAVA_HOME=~/wpilib/2026/jdk ./gradlew deploy --offline` works
+  from the Mac, or `WPILib: Deploy Robot Code` in VS Code.
+- **Run the Driver Station on the Windows laptop**, with a wired Xbox controller in USB slot 0.
+  Both laptops sit on the robot network at once. Don't deploy from Windows: it would put its
+  own, possibly older, copy on the robot. `git pull` there before anyone does.
+- **Don't use Open DS (`~/frc/ds/open-ds-v0.3.1.jar`) to drive.** Found the hard way:
+  - It has no D-pad (POV) support at all, on any platform.
+  - It E-stops the robot on Space from anywhere on the Mac (global hook, keycode 57), and with
+    a Bluetooth controller connected it E-stopped at random. `--disable-hotkeys` stops that
+    but also stopped the controller working.
+  - With it plus the Bluetooth controller, the robot's main loop ran 140-550 ms instead of
+    20 ms (slow in `buttons.run()` and the drive command, both of which read the controller).
+    With the Windows DS the overruns stopped.
+- After an E-stop, the roboRIO must be rebooted before it can be enabled again.
+- Robot code picks up controllers only at startup: Driver Station → Diagnostics → **Restart
+  Robot Code** after plugging one in.
+
+## Debugging from the Mac
+
+- **Robot console log** (same messages as the DS Messages tab):
+  `ssh lvuser@10.68.84.2 'tail -n 200 /var/local/natinst/log/FRC_UserProgram.log'`
+  (blank password; add `-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null`). The
+  NI login banner prints on stdout, so filter it out.
+- **Run recordings:** `Robot()` starts `DataLogManager`, so every run is saved to
+  `/home/lvuser/logs/FRC_*.wpilog` with all `NT:/SmartDashboard/...` values and DS state
+  (enable, E-stop, joysticks). A new file starts each time robot code starts. Download with
+  `scp -O ...` (plain `scp` failed against the roboRIO). The .wpilog format is simple to parse
+  in Python; a small reader was enough to get per-move duration, gap and lag.
+- zsh doesn't word-split `$VAR`, so put ssh options inline, not in a variable.
+- **Glass** is at `~/wpilib/2026/tools/Glass.app`: NetworkTables Settings → Client (NT4),
+  team 6884; then NetworkTables → SmartDashboard → Intake. macOS may need Glass and Tuner X
+  allowed under Privacy & Security → Local Network.
+
+## Intake hardware and code
 
 | Part | ID / value | Notes |
 |---|---|---|
-| Left screw Kraken (TalonFX) | CAN **20**, rio bus | `kLeftScrewInverted = CounterClockwise_Positive` |
-| Right screw Kraken (TalonFX) | CAN **30**, rio bus, named "Liner screw FR" in Tuner | `kRightScrewAlignment = Opposed`, so the code sets Clockwise_Positive |
-| CANdi | CAN **11** | S1 = fully retracted, S2 = fully extended |
+| Left screw Kraken (TalonFX) | CAN **20** | `kLeftScrewInverted = Clockwise_Positive` |
+| Right screw Kraken (TalonFX) | CAN **30** ("Liner screw FR" in Tuner) | `kRightScrewAlignment = Aligned`, so also Clockwise_Positive |
+| CANdi | CAN **11** | S1 = fully retracted, S2 = fully extended, both `CloseWhenHigh` |
 | Screw gains | kP 2.0 V/rot, kV 0.12 V/rps | Position control in `IntakeSubsystem.configureScrew` |
-| Current limits | stator 40 A, supply 30 A | |
-| Travel | 11.75 in between sensors, 0.2 in lead, direct drive, so 58.75 motor rot | Soft limit is 0.5 rot past that |
-| Speed | 15 rps | About 4 s end to end |
+| Screw signals | position and velocity at 250 Hz (`kScrewSignalHz`) | Latency-compensated in `readSensors` |
+| Travel | 58.75 motor rot designed; S2 actually triggers at about 58.0 | Soft limit is 0.5 rot past each end |
+| Speed | 15 rps, 3.9 s end to end | `kSyncSpeedRps` |
 
 Files: `subsystems/IntakeSubsystem.java` (hardware, dashboard, 10 ms `syncLoop`),
 `subsystems/ExtensionStateMachine.java` (REST / EXTENDING / RETRACTING / REALIGNING / FAULT),
-`subsystems/ScrewSync.java` (moves both targets in lock-step and checks the result),
+`subsystems/ScrewSync.java` (moves both targets together and checks the result),
 `subsystems/IntakeSim.java`, constants in `Constants/Constants.java` (`Constants.Intake`).
+Tests in `src/test/.../subsystems/` cover the sync, the state machine and the roller gate.
 
-Controls: D-pad **down = extend**, D-pad **up = retract**. If a second controller is plugged
-in when the code starts, mechanism controls move to the operator controller (port 1).
+Controls: D-pad **down = extend**, D-pad **up = retract** (operator controller on port 1 if two
+controllers are connected at startup). Dashboard buttons under `SmartDashboard/Intake`:
+**Extend**, **Retract**, **Stop**, and **Jog Out** / **Jog In**, which run both screws at a fixed
+`kJogVolts` (1 V) until cancelled. Jog skips sync, faults and homing and stops only at the limit
+sensor ahead; it's for checking directions and debugging.
 
-How a move works: every 10 ms `ScrewSync` advances one shared target, but only once both
-screws are within 0.25 rot (`kFollowToleranceRot`) of it. It stops both motors and latches
-FAULT on any of:
-- `SCREWS_APART`: more than 1.0 rot apart
-- `LEFT_OFF_TARGET` / `RIGHT_OFF_TARGET`: more than 1.5 rot from target
-- `NO_PROGRESS`: the target hasn't advanced for 0.5 s
+How a move works now:
+- `ScrewSync` moves one shared target every 10 ms. It runs at full speed while the screws are
+  within 0.25 rot of each other, slowing to a stop at 0.5 rot apart. Trailing the target only
+  slows it from 0.5 rot (`kTrackingFaultRot / 3`), stopping at 1.0.
+- Faults (stop both, latch FAULT): `SCREWS_APART` > 1.0 rot, `LEFT/RIGHT_OFF_TARGET` > 1.5 rot,
+  `NO_PROGRESS` (the target moved less than 0.25 rot in 0.5 s). Debounced 30 ms. 12 s timeout.
+- Extend at S2 and retract at S1 are ignored outright (no realign), unless faulted.
+- Homing at startup: on S1 → 0, homed. On S2 → both encoders set to `kTravelRotations`
+  (58.75), homed, so one retract press brings it in (that's the usual state after a match).
+  Both sensors closed, neither, or a sensor read failure → not homed: extend refused, each
+  retract press walks in at most 7 rot (`kUnhomedRetractStepRot`) until S1 homes it.
+- After a move the screws settle up to about 0.3 rot apart; the next move in the other
+  direction realigns them first (about 0.02 s).
 
-Each check is debounced 30 ms. Nothing moves while `SensorsOK` is false (any of the
-4 CAN reads failing). Extend is refused until homed on S1. Encoders are zeroed at code
-start if S1 is closed.
+## What was found and fixed (2026-12-11 and 12)
 
-## What happened, in order
+1. **Right screw motor (30) wouldn't turn** (jumped and whined, `NO_PROGRESS`). Swapping CAN
+   IDs showed the problem followed the motor. Its controller board had a bad motor driver; a
+   board swapped in earlier had a bad CAN transceiver. Replaced with a spare motor. **Both bad
+   boards should be marked so they don't go back into spares.**
+2. **Left motor (20) turned the wrong way.** Fixed with `kLeftScrewInverted =
+   Clockwise_Positive` and `kRightScrewAlignment = Aligned` (the right motor's direction is set
+   relative to the left, so the left fix alone would have reversed it). The encoder flips with
+   the motor, so check direction by watching the shaft, not the dashboard.
+3. **Stop-and-go motion, 6-8 s moves.** Three causes, fixed in turn:
+   - Open DS made the main loop 140-550 ms; `addPeriodic` runs on the same thread, so the
+     10 ms sync stalled too (switching to the Windows DS fixed it).
+   - The target only moved while both screws were within 0.25 rot of it, and dropped the
+     velocity feedforward whenever it paused. Now it paces on the gap between the screws.
+   - Encoders reported at 100 Hz, the same rate as the check, so some checks got a stale
+     reading and the screws looked up to 0.5 rot apart. Now 250 Hz plus latency compensation.
+4. **Extend at S2 moved a screw half a turn** (a realign ran before the sensor check). Fixed.
+5. **After a match, retract took about 9 presses.** Fixed by homing from S2 at startup.
 
-1. **Build failed on Windows with "Cannot snapshot ...Telemetry.java: not a regular file".**
-   The repo was in `C:\Users\dsr68\Documents\...`, which OneDrive syncs. Attributes 0x80420
-   included ReparsePoint, so Gradle refused the file. Fixed by cloning to `C:\code\2025-2026-Rebuilt`.
-   **Never build from a OneDrive folder.**
-2. **Deploy couldn't find the roboRIO** in the same run, because the laptop wasn't properly
-   connected. Resolved once it was.
-3. **D-pad did nothing.** Tuner showed the sensors drive High when triggered and Low otherwise.
-   The CANdi was left at CTRE's default `CloseWhenNotFloating`, which also counts Low as
-   closed, so both limits always read triggered. **Fixed in `bed0f8b` (pushed):** the CANdi
-   now uses `CloseWhenHigh` for S1 and S2 (`kS1CloseState` / `kS2CloseState`), the sim
-   matches, and the dashboard shows raw `Intake/S1Pin` and `Intake/S2Pin`.
-   Confirmed on the robot: retracted gives S1 High / `RetractedLimit` true; extended gives
-   S2 High / `ExtendedLimit` true.
-4. **`SensorsOK` was false** because one screw motor had no power (`LeftPos` stuck at
-   exactly 0.000000). Fixed by the team, after which `SensorsOK` went true and `LeftPos`
-   read live.
-5. **The screw motors are currently NOT coupled to the screws.** They spin free, so S1/S2
-   don't change during a move. With motors free, D-pad down should spin both out about
-   59 rot and stop at the soft limit with a warning; D-pad up then does nothing, because
-   S1 still reads closed. **Restart robot code between tries** so the encoders re-zero.
-6. **Motors "jump, whine and stop".** Dashboard on a fresh try (synced extend):
-   - Left: pos 0.508, target 0.556. Following.
-   - Right: pos 0.055, target 0.556. Barely moved.
-   - Result: `NO_PROGRESS` → FAULT.
+## Open items
 
-   An earlier try showed the same thing during a re-align: left exactly on target, right
-   about 0.5 rot off.
+- **Swerve steer motors 1, 4, 6 and 8 fail config with `UsingProFeatureOnUnlicensedDevice`**
+  (seen in the robot log on 2026-12-11). Check `TunerConstants.java`, likely a Pro-only
+  feedback or control setting for the steer motors. Not yet looked at.
+- **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
+  Mechanical fix (bearing or bushing at the free end). Could slow the last few rotations of a
+  retract in code if needed.
+- `addPeriodic` still shares the main thread, despite the comment in `Robot.java` saying the
+  sync runs separately. Fine while the main loop is fast; moving the sync to its own thread
+  would make it independent of loop overruns.
+- `DriverStation.silenceJoystickConnectionWarning(true)` was considered (the joystick
+  "not available" warnings) but not added.
+- kP is still 2.0. Motion is smooth now, so it hasn't been raised.
 
-## Open problem: right screw TalonFX 30 doesn't turn
+## Useful how-tos
 
-Already checked:
-- TalonFX 30 config in Tuner matches the code: kP 2, kV 0.12, Clockwise_Positive, Brake.
-  So the config was applied, and a missing config isn't the cause.
-- Inversion can't cause this. A reversed motor still tracks its own target, because the
-  encoder flips with it.
-- TalonFX 30 sticky faults: **Bridge Brownout, Stator Current Limit, Supply Current Limit**.
-  None were active when read. These were read before faults were cleared, so they may
-  include the earlier power trouble.
-
-Interpretation: the right motor is commanded (about 1 V from 0.5 rot of error × kP 2), draws
-current up to the 40 A stator limit, and doesn't rotate. A stalled Kraken reaches 40 A at
-about 1 V. That points to hardware: something holding the shaft (coupling, collar, rubbing),
-a bad power connection (the brownout), or a bad motor.
-
-Next steps, which hadn't been done yet:
-1. In Tuner, **Clear Faults** on TalonFX 30, restart robot code, press D-pad down once,
-   then **Refresh** Self Test.
-   - Brownout returns: fix the power path (crimps/connector at the motor, breaker, wire gauge).
-   - Only Stator Current Limit returns: the shaft is held.
-2. With the robot disabled, turn the right shaft by hand and compare it with the left.
-3. Tuner Control tab, Voltage Out about ±1.5 V, on TalonFX 30 and then 20 for comparison.
-   Restart robot code first and don't touch the controller, since the code sends neutral to
-   these motors every 10 ms. The robot must be enabled.
-4. If the motor is bad: swap in a spare. Set CAN ID 30; the code applies the rest at startup.
-
-Before coupling the motors to the screws:
-- Verify each motor turns the outward direction on D-pad down. Fix with `kLeftScrewInverted`
-  or `kRightScrewAlignment`.
-- Put the intake fully retracted and square, and restart robot code so both encoders start
-  at 0 on S1.
-
-## Not pushed: diagnostic dashboard entries
-
-There is a commit that was written but not approved to push. It only adds dashboard entries
-and doesn't change behavior. It hasn't been compiled. To use it, add these lines in
-`IntakeSubsystem.periodic()` right after the `Intake/S2Pin` line:
-
-```java
-    // Why SensorsOK is false: each read's last status ("OK", or e.g. "RxTimeout" when that
-    // device is not answering on CAN).
-    SmartDashboard.putString(
-        "Intake/Status/LeftScrew" + kLeftScrewId, m_leftPosSignal.getStatus().toString());
-    SmartDashboard.putString(
-        "Intake/Status/RightScrew" + kRightScrewId, m_rightPosSignal.getStatus().toString());
-    SmartDashboard.putString(
-        "Intake/Status/CandiS1", m_retractedSignal.getStatus().toString());
-    SmartDashboard.putString(
-        "Intake/Status/CandiS2", m_extendedSignal.getStatus().toString());
-```
-
-## Useful how-tos for the team laptop (Windows)
-
-- **Dashboard:** in WPILib VS Code, Ctrl+Shift+P → `WPILib: Start Tool` → Glass. In Glass,
-  set NetworkTables Settings → Client (NT4), team 6884, then open NetworkTables →
-  SmartDashboard → Intake.
+- **Driver Station messages:** fault lines start with "Intake screws stopped" and give both
+  positions and targets.
 - **Intake dashboard keys:** `SensorsOK`, `Homed`, `State`, `Fault`, `RetractedLimit`,
   `ExtendedLimit`, `S1Pin`, `S2Pin`, `LeftPos` / `RightPos`, `LeftTarget` / `RightTarget`,
-  `Apart`, `ExtendedPercent`, `RollerAllowed`.
-- **Driver Station messages tab:** fault lines start with "Intake screws stopped" and give
-  both positions and targets.
-- **Updating code:** `cd C:\code\2025-2026-Rebuilt` then `git pull`, then build, then deploy
-  from WPILib VS Code.
-- The cloud session couldn't run Gradle (downloads blocked). `bed0f8b` is known to compile
-  because it was deployed and ran on 12/04 (the dashboard showed the new `S1Pin`/`S2Pin` keys).
+  `Apart`, `TargetRps` (15 = full speed), `ExtendedPercent`, `RollerAllowed`.
+- **Never build from a OneDrive folder** on Windows: Gradle refuses the synced files. The
+  Windows clone is at `C:\code\2025-2026-Rebuilt`.
+- **Talon FX LEDs:** both blinking orange together = good CAN, robot disabled (normal).
+  Alternating red = no CAN. Alternating red/orange = damaged hardware.

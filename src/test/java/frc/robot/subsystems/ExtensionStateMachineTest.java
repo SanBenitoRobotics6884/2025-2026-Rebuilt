@@ -93,6 +93,25 @@ class ExtensionStateMachineTest {
   }
 
   @Test
+  void requestAtTheMatchingLimitDoesNotRealign() {
+    // Fully extended, with the screws settled a little out of line (seen on the robot: about
+    // 0.3 rotations). Another extend press must not move either screw.
+    extend();
+    assertEquals(State.REST, runUntilStopped(10));
+    m_right -= 0.3;
+    assertTrue(extended());
+    double left = m_left;
+    double right = m_right;
+    extend();
+    assertEquals(State.REST, m_machine.state());
+    for (int i = 0; i < 20; i++) {
+      assertEquals(State.REST, tick());
+    }
+    assertEquals(left, m_left, 1e-9);
+    assertEquals(right, m_right, 1e-9);
+  }
+
+  @Test
   void jamStopsBothAndTheNextPressRealignsThenMoves() {
     extend();
     for (int i = 0; i < 100; i++) {
