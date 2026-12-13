@@ -46,8 +46,11 @@ public class TunerConstants {
     private static final SteerMotorArrangement kSteerMotorType = SteerMotorArrangement.TalonFX_Integrated;
 
     // The remote sensor feedback type to use for the steer motors;
-    // When not Pro-licensed, Fused*/Sync* automatically fall back to Remote*
-    private static final SteerFeedbackType kSteerFeedbackType = SteerFeedbackType.FusedCANcoder;
+    // When not Pro-licensed, Fused*/Sync* automatically fall back to Remote*.
+    // Our steer motors are not Pro-licensed, so FusedCANcoder fell back to RemoteCANcoder anyway and
+    // logged "UsingProFeatureOnUnlicensedDevice" for each steer motor at every startup. Use
+    // RemoteCANcoder directly. Switch back to FusedCANcoder only if the motors get Pro licenses.
+    private static final SteerFeedbackType kSteerFeedbackType = SteerFeedbackType.RemoteCANcoder;
 
     // The stator current at which the wheels start to slip;
     // This needs to be tuned to your individual robot

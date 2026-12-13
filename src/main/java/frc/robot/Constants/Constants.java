@@ -158,6 +158,16 @@ public final class Constants {
   }
 
   public static final class Intake {
+    /**
+     * The two lead-screw motors. The code calls them "left" and "right" (names from the original
+     * code, kept so nothing else has to change), but physically, as Phoenix Tuner names them:
+     * <ul>
+     *   <li>"left" = motor 20 = the FRONT-RIGHT screw ("Linear Screw FR" in Tuner)
+     *   <li>"right" = motor 30 = the FRONT-LEFT screw ("Linear Screw FL" in Tuner)
+     * </ul>
+     * The same goes for every left/right name in the intake code and the Intake/Left* and
+     * Intake/Right* dashboard keys.
+     */
     public static final int kLeftScrewId = 20;
     public static final int kRightScrewId = 30;
     public static final int kIntakeRollerId = 10;
@@ -189,14 +199,14 @@ public final class Constants {
     public static final double kStorageSpeed = 0.4;
 
     /**
-     * Which way the left screw motor counts as positive. Positive must mean the intake moves OUT.
+     * Which way the "left" screw motor (20, physically front-right) counts as positive. Positive must mean the intake moves OUT.
      * The encoder flips with this setting, so the dashboard can't show it wrong: watch the shaft.
      * If it turns inward on extend, flip this. Set on the robot 2026-12-11 (motor 20 ran inward).
      */
     public static final InvertedValue kLeftScrewInverted = InvertedValue.Clockwise_Positive;
 
     /**
-     * How the right screw turns relative to the left: {@code Aligned} gives it the same
+     * How the "right" screw (30, physically front-left) turns relative to the "left" one (20): {@code Aligned} gives it the same
      * kLeftScrewInverted, {@code Opposed} the other one. Checked on the robot 2026-12-11: the
      * right motor (Clockwise_Positive) already turned outward, so flipping the left needed this
      * changed to Aligned to leave the right as it was. Watch the shaft, not the dashboard.
@@ -318,7 +328,8 @@ public final class Constants {
   public static final class Outtake {
     public static final int kShooterLeaderId = 34;
     public static final int kShooterFollowerId = 62;
-    public static final int kIndexerId = 50;
+    /** "Outtake Indexer" in Phoenix Tuner. Was 50 here, which isn't on the bus (2026-12-12). */
+    public static final int kIndexerId = 33;
 
     /** Closed-loop shooter and indexer speed, in rotations per second, written as RPM / 60. */
     public static final double kShooterVelocityRps = 3000.0 / 60.0;

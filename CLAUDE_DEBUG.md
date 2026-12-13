@@ -53,13 +53,16 @@ rewritten 2026-12-12 after a full day of robot testing.
 
 | Part | ID / value | Notes |
 |---|---|---|
-| Left screw Kraken (TalonFX) | CAN **20** | `kLeftScrewInverted = Clockwise_Positive` |
-| Right screw Kraken (TalonFX) | CAN **30** ("Liner screw FR" in Tuner) | `kRightScrewAlignment = Aligned`, so also Clockwise_Positive |
+| "Left" screw Kraken (TalonFX) | CAN **20**, physically the **front-right** screw ("Linear Screw FR" in Tuner) | `kLeftScrewInverted = Clockwise_Positive` |
+| "Right" screw Kraken (TalonFX) | CAN **30**, physically the **front-left** screw ("Linear Screw FL" in Tuner) | `kRightScrewAlignment = Aligned`, so also Clockwise_Positive |
 | CANdi | CAN **11** | S1 = fully retracted, S2 = fully extended, both `CloseWhenHigh` |
 | Screw gains | kP 2.0 V/rot, kV 0.12 V/rps | Position control in `IntakeSubsystem.configureScrew` |
 | Screw signals | position and velocity at 250 Hz (`kScrewSignalHz`) | Latency-compensated in `readSensors` |
 | Travel | 58.75 motor rot designed; S2 actually triggers at about 58.0 | Soft limit is 0.5 rot past each end |
 | Speed | 15 rps, 3.9 s end to end | `kSyncSpeedRps` |
+
+"Left" and "right" in the intake code, including the `Intake/Left*` and `Intake/Right*` dashboard
+keys, are the code's names only: left = motor 20 (front-right), right = motor 30 (front-left).
 
 Files: `subsystems/IntakeSubsystem.java` (hardware, dashboard, 10 ms `syncLoop`),
 `subsystems/ExtensionStateMachine.java` (REST / EXTENDING / RETRACTING / REALIGNING / FAULT),
@@ -109,9 +112,6 @@ How a move works now:
 
 ## Open items
 
-- **Swerve steer motors 1, 4, 6 and 8 fail config with `UsingProFeatureOnUnlicensedDevice`**
-  (seen in the robot log on 2026-12-11). Check `TunerConstants.java`, likely a Pro-only
-  feedback or control setting for the steer motors. Not yet looked at.
 - **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
   Mechanical fix (bearing or bushing at the free end). Could slow the last few rotations of a
   retract in code if needed.
@@ -121,6 +121,21 @@ How a move works now:
 - `DriverStation.silenceJoystickConnectionWarning(true)` was considered (the joystick
   "not available" warnings) but not added.
 - kP is still 2.0. Motion is smooth now, so it hasn't been raised.
+
+## Other fixes (2026-12-12)
+
+- Swerve steer motors 1, 4, 6 and 8 logged `UsingProFeatureOnUnlicensedDevice` at every startup:
+  `kSteerFeedbackType` was `FusedCANcoder`, which needs Pro. Now `RemoteCANcoder` (what the
+  motors were already falling back to).
+- Phoenix errors 1003 (`RxTimeout`) and 10021 (`CouldNotRetrieveV6Firmware`) in the Driver
+  Station mean the code is talking to a CAN ID that isn't on the bus. Two causes found: the
+  front-left steer motor (ID 2) was off the bus (hardware, fixed), and the indexer was 50 in the
+  code but 33 on the bus (code now 33).
+- The front-left Talons' names were swapped in Phoenix Tuner (fixed there). The code was right:
+  FL drive = 2, steer = 1, which breaks the odd-drive / even-steer pattern of the other modules.
+  `SWERVE-DEBUG.md` lists FL as drive 1, steer 2, which is out of date.
+- To list every device on the CAN bus from the Mac:
+  `curl -s "http://10.68.84.2:1250/?action=getdevices"` (Phoenix diagnostic server, JSON).
 
 ## Useful how-tos
 

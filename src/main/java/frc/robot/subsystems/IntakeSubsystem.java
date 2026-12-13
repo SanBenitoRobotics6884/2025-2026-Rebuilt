@@ -34,6 +34,8 @@ import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.subsystems.ExtensionStateMachine.State;
 
 public class IntakeSubsystem extends SubsystemBase {
+  // "Left" and "right" are the code's names only: left = motor 20, physically the front-right
+  // screw; right = motor 30, physically the front-left screw. See Constants.Intake.kLeftScrewId.
   private final TalonFX m_leftScrew = new TalonFX(kLeftScrewId);
   private final TalonFX m_rightScrew = new TalonFX(kRightScrewId);
   private final TalonFX m_intakeRoller = new TalonFX(kIntakeRollerId);
@@ -211,7 +213,8 @@ public class IntakeSubsystem extends SubsystemBase {
     if (state == State.FAULT && before != State.FAULT) {
       DriverStation.reportError(
           "Intake screws stopped, " + m_extension.fault() + ": " + m_extension.faultDetail()
-              + ". Press extend or retract to re-align them.",
+              + " (left = motor " + kLeftScrewId + ", front-right screw; right = motor "
+              + kRightScrewId + ", front-left screw). Press extend or retract to re-align them.",
           false);
     } else if (before != State.REST && state == State.REST) {
       if (m_extension.lastMoveTimedOut()) {
@@ -294,6 +297,7 @@ public class IntakeSubsystem extends SubsystemBase {
     SmartDashboard.putBoolean("Intake/RollerAllowed", m_intakeRollerAllowed);
     SmartDashboard.putNumber(
         "Intake/ExtendedPercent", 100.0 * Math.min(m_leftPos, m_rightPos) / kTravelRotations);
+    // Left = motor 20 (front-right screw), Right = motor 30 (front-left screw).
     SmartDashboard.putNumber("Intake/LeftPos", m_leftPos);
     SmartDashboard.putNumber("Intake/RightPos", m_rightPos);
     SmartDashboard.putNumber("Intake/Apart", m_leftPos - m_rightPos);
