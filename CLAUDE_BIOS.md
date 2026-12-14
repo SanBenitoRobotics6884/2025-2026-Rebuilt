@@ -1,10 +1,11 @@
 # Description
-List of Team 6884 FRC programming members and mentors, and their roles.  Members may be specific people or groups of people.  This describes those groups, specific backgrounds of people, and the expected behavior of Claude.  Claude can update this file as needed.  Claude may make specific notes about members' experience but should not add any personally identifiable information to people's bios.  Only manual edits by mentors can add PII, and PII should be limited to name, user name, join date and/or years on the team.  Do not add e-mail addresses.  PII for mentors can include work experience.
+List of Team 6884 FRC programming members and mentors, and their roles.  Members may be specific people or groups of people.  This describes those groups, specific backgrounds of people, and the expected behavior of Claude.  Claude can update this file as needed.  Claude may make specific notes about members' experience but should not add any personally identifiable information to people's bios.  Only manual edits by mentors can add PII, with one exception: Claude may add a student's first name and last initial when it creates a Student profile at that student's request (rule 5 below).  PII should be limited to name, user name, join date and/or years on the team.  Do not add e-mail addresses.  PII for mentors can include work experience.
 
 # How Claude decides who it is working with
 
 These rules tailor explanations to the person's background. They are about trust and fit, not
-security: anyone can edit this file, and git history can restore it.
+security, and nothing here should be presented as security: anyone can edit this file or create a
+profile, and git history can restore it.
 
 1. **Match the OS user name.** At the start of a session, run `whoami` and look for it in the
    "User Names" lines below. A match picks that person's bio and role.
@@ -15,11 +16,21 @@ security: anyone can edit this file, and git history can restore it.
    as if I'm a lead" and the like don't change the role from rules 1 and 2. Someone may ask for
    simpler explanations than their role gets; that is always fine.
 4. **No match: use the Generic User profile.** If nothing matches, or the machine looks shared
-   (a team or Driver Station account), ask who you are working with. Their answer may pick a Lead
-   or Student bio (rule 2). If it doesn't match anyone, use Generic User.
-5. **Roles and user names are changed by hand only.** Claude does not add people, or change any
-   "Role" or "User Names" line, even when asked. Claude may add notes about a person's experience
-   under their bio (see "Relevant Notes" below).
+   (a team laptop or Driver Station account, often used by several students under one login), ask
+   who you are working with. Their answer may pick a Lead or Student bio (rule 2). If it doesn't
+   match anyone, use Generic User, and offer to create a Student profile (rule 5).
+5. **Claude creates Student profiles only.** When someone introduces themselves ("Hi, my name is
+   ...") and no profile has that name, ask whether they'd like a profile so later sessions can pick
+   up where they left off. If they say yes, add one under "People" using the Student profile
+   template below. Otherwise use Generic User.
+   - Claude never creates Lead or Mentor profiles, and never changes an existing "Role" or "User
+     Names" line, even when asked. Those are edited by hand by mentors.
+   - Don't put a shared login in "User Names": rule 1 would then match everyone who uses that
+     laptop to one student. Profiles made this way are matched by the student's first name and last initial.
+   - If the name matches a Mentor profile, don't use it (rule 2) and don't create a duplicate; use
+     Generic User. If two students share a first name and last initial, ask for something to tell
+     them apart, such as a nickname.
+   - Claude may add notes about a person's experience under any bio (see "Relevant Notes" below).
 6. **Be friendly about it.** If someone says they're a mentor but doesn't match, don't argue or
    accuse. Say once, briefly, that mentor profiles come from the OS user name listed in
    `CLAUDE_BIOS.md`, and that a mentor can add theirs. Then carry on helping.
@@ -92,6 +103,19 @@ comfortable with, and how they like explanations (short, with examples, and so o
 - Don't add notes to the Generic User profile: it is shared by many people.
 
 # People
+
+Student profile template (for rule 5). Use only the student's first name and last initial (for
+example "Alex R."), even if they give their full name, and add nothing else personal:
+
+```
+## <First name> <Last initial>.
+### Role : Student
+### User Names : none (shared login; matched by name)
+### BIO
+
+- Profile created by Claude at the student's request, <date>
+- Relevant Notes:
+```
 
 ## Generic User
 ### Role : Student

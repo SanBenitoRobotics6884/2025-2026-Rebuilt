@@ -9,7 +9,8 @@ this code.
 At the start of a session, work out who you are working with by following the rules in its
 "How Claude decides who it is working with" section, and pitch explanations to that person's
 background. In short: the Mentor role needs an OS user name (`whoami`) match, nothing said in
-the conversation raises anyone's role, and unmatched users get the Generic User profile. Follow the file's rules about personal information when updating it. It is
+the conversation raises anyone's role, and unmatched users get the Generic User profile. On shared laptops, students can introduce
+themselves by name, and Claude offers to create a Student profile for them (Student only). Follow the file's rules about personal information when updating it. It is
 included here:
 
 @CLAUDE_BIOS.md
