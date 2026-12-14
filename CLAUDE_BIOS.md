@@ -119,3 +119,10 @@ comfortable with, and how they like explanations (short, with examples, and so o
 - Preferred Development Languages: C, C++, Objective C, Asm
 - Mentor since 2022
 - Relevant Notes:
+    - 2026-12-13: Walked through the intake code (`syncLoop()`, `ExtensionStateMachine.update()`,
+      `ScrewSync.step()`); knows its design. State machines, debouncing and real-time loops need
+      no general explanation (firmware background); explain only how this code applies them.
+    - 2026-12-13: Reviews changes closely and asks for them in steps: show what changed and any
+      assumptions, then commit or push only when asked.
+    - 2026-12-13: Wrote the team's commenting and coding style rules (`CLAUDE_CODING_STYLE.md`);
+      cares that code and docs are readable by students.
