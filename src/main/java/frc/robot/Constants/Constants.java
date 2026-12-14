@@ -316,6 +316,15 @@ public final class Constants {
     public static final double kSyncPeriodSeconds = 0.01;
 
     /**
+     * Shifts the sync check this many seconds after the main 20 ms robot loop's time slots, so the
+     * two never fall due at the same moment. With 0.005 the sync check runs at 15, 25, 35, 45 ms...
+     * and the main loop at 20, 40 ms..., so a button press handled in the main loop reaches the
+     * screws 5 ms later. Without an offset they would share a slot every 20 ms, and WPILib does not
+     * say which of the two runs first. Must be less than kSyncPeriodSeconds.
+     */
+    public static final double kSyncOffsetSeconds = 0.005;
+
+    /**
      * Torque cap on each extension screw, in amps. Stator current is the current that makes torque,
      * so this is what keeps a jam from winding the linear actuator up.
      */

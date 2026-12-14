@@ -126,9 +126,10 @@ How a move works now:
 - **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
   Mechanical fix (bearing or bushing at the free end). Could slow the last few rotations of a
   retract in code if needed.
-- `addPeriodic` still shares the main thread, despite the comment in `Robot.java` saying the
-  sync runs separately. Fine while the main loop is fast; moving the sync to its own thread
-  would make it independent of loop overruns.
+- `addPeriodic` still shares the main thread (the `Robot.java` comment now says so, 2026-12-13).
+  The sync runs 5 ms after the main loop's slots (`kSyncOffsetSeconds`), so the two never fall
+  due together and always run in the same order; not yet run on the robot. Fine while the main
+  loop is fast; moving the sync to its own thread would make it independent of loop overruns.
 - `DriverStation.silenceJoystickConnectionWarning(true)` was considered (the joystick
   "not available" warnings) but not added.
 - kP is still 2.0. Motion is smooth now, so it hasn't been raised.

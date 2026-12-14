@@ -29,9 +29,12 @@ public class Robot extends TimedRobot {
     DataLogManager.start();
     DriverStation.startDataLog(DataLogManager.getLog());
     robotContainer = new RobotContainer();
-    // Check the two intake lead screws every kSyncPeriodSeconds, separately from the main loop, so
-    // a jam on one screw stops both quickly even if the command scheduler runs long.
-    addPeriodic(robotContainer::intakeSyncLoop, Constants.Intake.kSyncPeriodSeconds);
+    // Check the two intake lead screws every kSyncPeriodSeconds, twice as often as the main 20 ms
+    // loop, so a jam on one screw stops both quickly. It runs on the same thread as the main loop
+    // and never interrupts it: if the main loop runs long, the sync check waits. kSyncOffsetSeconds
+    // puts it 5 ms after the main loop's slots, so the two always run in the same order.
+    addPeriodic(robotContainer::intakeSyncLoop, Constants.Intake.kSyncPeriodSeconds,
+        Constants.Intake.kSyncOffsetSeconds);
   }
 
   @Override
