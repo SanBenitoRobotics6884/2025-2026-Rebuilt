@@ -121,6 +121,10 @@ How a move works now:
 - **Rollers with the indexer (committed 2026-12-13, not yet tested on the robot):** the
   right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
   with the indexer. B and the autos already ran both. Test once motor 40 works.
+- **Button mapping issues (2026-12-13):** `Docs/Controls/button-map.md` lists them (A reverses
+  only the intake roller, the intake roller can restart after a shot, roller buttons cancel each
+  other, the operator controller is probably never used, misleading auto command names). Not
+  fixed yet: wait until motor 40 works so the fixes can be checked on the robot.
 - **Indexer (33):** coupler being installed; not yet run.
 - **Spin direction** and the first floor drive (see the swerve alignment note below).
 - **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
