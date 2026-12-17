@@ -120,7 +120,15 @@ How a move works now:
   turns by hand.
 - **Rollers with the indexer (committed 2026-12-13, not yet tested on the robot):** the
   right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
-  with the indexer. B and the autos already ran both. Test once motor 40 works.
+  with the indexer. B and the autos already ran both. Deployed 2026-12-16; test once motor 40
+  works.
+- **B feeds independently of the shot, and the shot waits 1 s to stow (deployed 2026-12-17, not
+  yet tested):** the shot needs the intake and outtake, so pulling the trigger used to cancel B
+  and hold the indexer and rollers off until the shooter reached its RPM. Now B's own commands
+  run only while the trigger is not held, and during a shot `ScoreHubCommand` feeds whenever B is
+  held (`feedButton`); releasing the trigger with B held restarts B's feed. The shot now starts
+  stowing the intake `kShotStowDelaySeconds` (1.0) after the trigger, so the shooter spins up
+  first. Side effect: a ball can be fed (at RPM, or with B) before the intake starts moving in.
 - **Button mapping issues (2026-12-13):** `Docs/Controls/button-map.md` lists them (A reverses
   only the intake roller, the intake roller can restart after a shot, roller buttons cancel each
   other, the operator controller is probably never used, misleading auto command names). Not
@@ -132,7 +140,7 @@ How a move works now:
   retract in code if needed.
 - `addPeriodic` still shares the main thread (the `Robot.java` comment now says so, 2026-12-13).
   The sync runs 5 ms after the main loop's slots (`kSyncOffsetSeconds`), so the two never fall
-  due together and always run in the same order; not yet run on the robot. Fine while the main
+  due together and always run in the same order; deployed 2026-12-16, not yet checked in a log. Fine while the main
   loop is fast; moving the sync to its own thread would make it independent of loop overruns.
 - `DriverStation.silenceJoystickConnectionWarning(true)` was considered (the joystick
   "not available" warnings) but not added.
@@ -163,6 +171,38 @@ How a move works now:
   command is backwards. Not yet driven on the floor.
 - To list every device on the CAN bus from the Mac:
   `curl -s "http://10.68.84.2:1250/?action=getdevices"` (Phoenix diagnostic server, JSON).
+
+## Vision camera (2026-12-17)
+
+- **Hardware:** a Limelight 3 flashed with PhotonVision v2026.3.4 (same version as the vendordep).
+  PhotonVision reports it as a Raspberry Pi with an OV5647 "Camera Module v1", which is what a
+  Limelight 3 is inside. Address 10.68.84.3 (`photonvision.local`), static, team 6884. Web UI:
+  `http://10.68.84.3:5800`.
+- **Fixed:** the camera was named "Julio" in PhotonVision, but the code looks for
+  `Camera_Module_v1` (`Constants.java`, `CAMERA_NAME`), so `Vision/Connected` stayed false and
+  the robot got no results. Renamed in PhotonVision; PhotonVision now publishes under
+  `/photonvision/Camera_Module_v1/` and `Vision/Status` reads "no targets" / "no new frames"
+  instead of "disconnected". Not yet checked with a tag in view (`Vision/TagCount` > 0).
+- Pipeline 0 ("New Pipeline") is an AprilTag pipeline, using PhotonVision's default field layout.
+- **Checking it from the Mac:** the web UI is a single-page app, so curl can't read its settings.
+  `curl http://10.68.84.3:5800/api/utils/photonvision-journalctl.txt` returns a zip of
+  PhotonVision's own log (camera nickname, pipeline type, NT connection); open it with `bsdtar`.
+  On the roboRIO, `grep -a -o "NT:/photonvision/[A-Za-z0-9_ ./-]*" <log>` lists the camera names
+  PhotonVision is publishing.
+- **Log size (fixed 2026-12-17):** DataLogManager records every NT topic. The .wpilog was growing
+  about 53 KB/s (190 MB an hour). Measured per topic, about 85% was the swerve telemetry:
+  `Telemetry.telemeterize()` runs on every odometry update (about 250 Hz) and published
+  `DriveState/*` and `Pose/robotPose` each time. PhotonVision was only 9%. `telemeterize()` now
+  publishes to NT at 50 Hz (`kPublishPeriodSeconds`) and still writes every update to the .hoot
+  log through SignalLogger. Now about 18 KB/s (65 MB an hour): drive data and pose about 59%,
+  PhotonVision 26%, the module Mechanism2d widgets about 12% (could be dropped).
+- **Disk space is not a problem:** the roboRIO has 238 GB, 166 GB free. The .wpilogs total about
+  0.5 GB; the 58 GB in `/home/lvuser/logs` is almost all CTRE .hoot logs (one folder per
+  session, from `SignalLogger.start()` in `Telemetry`), including last season's match logs
+  (`CAPIN_*`, `CASAC_*`, `cacg_*`, `sunshow_*`). Copy those off before any cleanup.
+- **Finding the newest log:** if the Driver Station hasn't set the roboRIO's clock, the current
+  log is named `FRC_TBD_*.wpilog` with the roboRIO's wrong date, so `ls -t` (and `find -newer`)
+  do not find it. `ls -l /home/lvuser/logs/*.wpilog | grep TBD` does.
 
 ## Useful how-tos
 
