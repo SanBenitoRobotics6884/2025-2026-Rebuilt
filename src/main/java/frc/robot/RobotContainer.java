@@ -18,6 +18,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
+import edu.wpi.first.wpilibj2.command.button.Trigger;
 import edu.wpi.first.wpilibj2.command.button.RobotModeTriggers;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine.Direction;
 import frc.robot.Constants.Constants;
@@ -173,7 +174,11 @@ public class RobotContainer {
     controller.pov(kPovUp).onTrue(m_intake.retractCommand());
     controller.leftTrigger().whileTrue(m_intake.intakeCommand())
         .onFalse(m_intake.stopRollersCommand());
-    controller.b().whileTrue(m_intake.runStorageCommand())
+    // B feeds (storage rollers + indexer) on its own only while the right trigger is not held.
+    // The shot needs the intake and outtake, so during a shot it runs the feeder itself while B is
+    // held. When the trigger is released with B still held, this starts B's feed again.
+    Trigger feedButton = controller.b().and(controller.rightTrigger().negate());
+    feedButton.whileTrue(m_intake.runStorageCommand())
         .onFalse(m_intake.stopRollersCommand());
     controller.a().whileTrue(m_intake.reverseStorageCommand())
         .whileFalse(m_intake.stopRollersCommand());
@@ -192,8 +197,9 @@ public class RobotContainer {
             m_driverController,
             maxSpeed,
             maxAngularRate,
-            slowSpeed));
-    controller.b().whileTrue(m_outtake.indexCommand())
+            slowSpeed,
+            controller.b()));
+    feedButton.whileTrue(m_outtake.indexCommand())
         .onFalse(m_outtake.stopIndexerCommand());
     // Reverse the storage rollers with the indexer, so a ball backed out of the indexer isn't
     // pushed against rollers that are still feeding it (or stopped).

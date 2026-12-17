@@ -73,13 +73,13 @@ The drive default command runs whenever no other command owns the drivetrain.
 | D-pad down (press) | 172 | `onTrue` | `extend()`: request an extend; `syncLoop` moves to S2 | - | Screws | Intake |
 | D-pad up (press) | 173 | `onTrue` | `retract()`: request a retract; `syncLoop` moves to S1 | - | Screws | Intake |
 | Left trigger (hold) | 174 | `whileTrue` / `onFalse` | `intake()` every 20 ms: roller in (once 75% out) | `stopRollers()`: intake **and** storage roller off | 10 (+40 on release) | Intake |
-| B (hold) | 176 | `whileTrue` / `onFalse` | `runStorage()`: storage roller forward | `stopRollers()`: intake **and** storage roller off | 40 (+10 on release) | Intake |
-| B (hold) | 196 | `whileTrue` / `onFalse` | `index()`: indexer forward | `stopIndexer()` | 33 | Outtake |
+| B (hold, trigger not held) | 181 | `whileTrue` / `onFalse` | `runStorage()`: storage roller forward | `stopRollers()`: intake **and** storage roller off | 40 (+10 on release) | Intake |
+| B (hold, trigger not held) | 202 | `whileTrue` / `onFalse` | `index()`: indexer forward | `stopIndexer()` | 33 | Outtake |
 | A (hold) | 178 | `whileTrue` / `whileFalse` | `reverseStorage()`, **but cancelled at once by line 180** (issue 1) | `stopRollers()` | 40, 10 | Intake |
 | A (hold) | 180 | `whileTrue` / `onFalse` | `reverseIntake()`: roller out (once 75% out) | `stopRollers()` | 10, 40 | Intake |
 | X (hold) | 200 | `whileTrue` / `whileFalse` | `reverseIndex()`: indexer backward | `stopIndexer()` | 33 | Outtake |
 | X (hold) | 202 | `whileTrue` / `onFalse` | `reverseStorage()`: storage roller backward | `stopStorage()` | 40 | Intake |
-| Right trigger (hold) | 186 | `whileTrue` | `ScoreHubCommand`: stow the intake, aim at the hub, spin the shooter to the RPM for the distance, then feed (indexer + storage roller) | Shooter, indexer, storage stop; intake goes back out if it was out | 34/62, 33, 40, screws, drive | Drivetrain, Outtake, Intake |
+| Right trigger (hold) | 191 | `whileTrue` | `ScoreHubCommand`: stow the intake after 1 s (`kShotStowDelaySeconds`), aim at the hub, spin the shooter to the RPM for the distance, then feed (indexer + storage roller). Holding B feeds at any wheel speed (2026-12-16) | Shooter, indexer, storage stop; intake goes back out if it was out | 34/62, 33, 40, screws, drive | Drivetrain, Outtake, Intake |
 
 `ScoreHubCommand` reads the **driver** controller's sticks and left bumper itself, so the driver
 keeps driving during a shot even when the operator pulls the trigger. While it runs it **refuses**

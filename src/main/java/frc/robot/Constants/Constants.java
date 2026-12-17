@@ -358,6 +358,12 @@ public final class Constants {
 
     /** Multiplier on {@link #kShooterVelocityRps} for the indexer during a slow shot. */
     public static final double kIndexerSlowScale = 0.25;
+
+    /**
+     * Seconds after the shot starts before the intake starts to stow, so the shooter gets the
+     * first second to spin up on its own.
+     */
+    public static final double kShotStowDelaySeconds = 1.0;
   }
 
   /**

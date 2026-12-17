@@ -5,8 +5,10 @@
 package frc.robot.commands;
 
 import static frc.robot.Constants.Constants.Outtake.kShooterVelocityRps;
+import static frc.robot.Constants.Constants.Outtake.kShotStowDelaySeconds;
 
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 
 import com.ctre.phoenix6.swerve.SwerveModule.DriveRequestType;
 import com.ctre.phoenix6.swerve.SwerveRequest;
@@ -15,6 +17,7 @@ import edu.wpi.first.math.MathUtil;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.DriverStation.Alliance;
+import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.button.CommandXboxController;
@@ -56,9 +59,14 @@ import frc.robot.subsystems.vision.VisionSubsystem.HubSighting;
  * fed only once the wheels reach the RPM in every mode. The moment a hub tag is seen again,
  * aiming takes over.
  *
- * <p>The extension stows as soon as the trigger is pulled, so the screws are moving in before a
- * ball is fed. Releasing the trigger stops the shooter and the feeder, and puts the extension
- * back out if it was deployed when the shot started.
+ * <p><b>Manual feed (B):</b> while the feed button is held, the indexer and storage rollers run
+ * whatever the wheel speed, so B works the same with or without the trigger. Without B, a ball is
+ * fed only once the wheels reach the RPM.
+ *
+ * <p>The extension starts to stow kShotStowDelaySeconds after the trigger is pulled, so the
+ * shooter spins up first. Releasing the trigger stops the shooter and the feeder, and puts the extension
+ * back out if it was deployed when the shot started. If B is still held, B's own binding starts
+ * the feeder again.
  */
 public class ScoreHubCommand extends Command {
   private final CommandSwerveDrivetrain drivetrain;
@@ -69,6 +77,8 @@ public class ScoreHubCommand extends Command {
   private final double maxSpeedMetersPerSecond;
   private final double maxTurnRadiansPerSecond;
   private final double slowScale;
+  private final BooleanSupplier feedButton;  // True while the driver asks to feed (B), at any wheel speed.
+  private final Timer shotTimer = new Timer();  // Time since the trigger was pulled, for the stow delay.
 
   // Same field-centric drive the driver uses, except rotation is our aim speed and not the stick.
   // Rotational deadband stays at 0. That deadband is for stick noise, and it would also eat the
@@ -77,7 +87,7 @@ public class ScoreHubCommand extends Command {
       .withRotationalDeadband(0.0)
       .withDriveRequestType(DriveRequestType.OpenLoopVoltage);
 
-  /** Creates a new ScoreHubCommand. */
+  /** Creates a new ScoreHubCommand with no manual feed button: it feeds only at the target RPM. */
   public ScoreHubCommand(
       CommandSwerveDrivetrain drivetrain,
       OuttakeSubsystem outtake,
@@ -87,6 +97,26 @@ public class ScoreHubCommand extends Command {
       double maxSpeedMetersPerSecond,
       double maxTurnRadiansPerSecond,
       double slowScale) {
+    this(drivetrain, outtake, intake, vision, driver, maxSpeedMetersPerSecond, maxTurnRadiansPerSecond,
+        slowScale, () -> false);
+  }
+
+  /**
+   * Creates a new ScoreHubCommand.
+   *
+   * @param feedButton true while the indexer and storage rollers should run whatever the wheel
+   *     speed (the B button).
+   */
+  public ScoreHubCommand(
+      CommandSwerveDrivetrain drivetrain,
+      OuttakeSubsystem outtake,
+      IntakeSubsystem intake,
+      VisionSubsystem vision,
+      CommandXboxController driver,
+      double maxSpeedMetersPerSecond,
+      double maxTurnRadiansPerSecond,
+      double slowScale,
+      BooleanSupplier feedButton) {
     this.drivetrain = drivetrain;
     this.outtake = outtake;
     this.intake = intake;
@@ -95,6 +125,7 @@ public class ScoreHubCommand extends Command {
     this.maxSpeedMetersPerSecond = maxSpeedMetersPerSecond;
     this.maxTurnRadiansPerSecond = maxTurnRadiansPerSecond;
     this.slowScale = slowScale;
+    this.feedButton = feedButton;
 
     drive.withDeadband(maxSpeedMetersPerSecond * 0.1);
 
@@ -116,14 +147,17 @@ public class ScoreHubCommand extends Command {
 
   @Override
   public void initialize() {
-    // Start stowing immediately, during the spin-up, so the screws are moving in before a ball
-    // is fed. The first call remembers whether we were deployed.
-    intake.retractForShot();
+    // Time the stow delay from here. execute() starts the stow once it has passed.
+    shotTimer.restart();
   }
 
   @Override
   public void execute() {
-    intake.retractForShot();
+    // Give the shooter kShotStowDelaySeconds to spin up before the intake starts to stow. The
+    // first call remembers whether we were deployed; later calls do nothing.
+    if (shotTimer.hasElapsed(kShotStowDelaySeconds)) {
+      intake.retractForShot();
+    }
     // Left stick: forward is -Y and left is -X, matching the normal drive command.
     // Left bumper still means slow mode while we are aiming.
     double speed = driveSpeed();
@@ -183,8 +217,9 @@ public class ScoreHubCommand extends Command {
     } else {
       outtake.stopShooter();
     }
-    // The storage rollers run with the indexer, so balls keep coming to it while it feeds.
-    boolean feeding = atTargetRpm;
+    // Feed once the wheels are at speed, or any time the feed button (B) is held. The storage
+    // rollers run with the indexer, so balls keep coming to it while it feeds.
+    boolean feeding = atTargetRpm || feedButton.getAsBoolean();
     if (feeding) {
       outtake.index();
       intake.runStorage();
