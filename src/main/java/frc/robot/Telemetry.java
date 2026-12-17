@@ -84,8 +84,42 @@ public class Telemetry {
 
     private final double[] m_poseArray = new double[3];
 
-    /** Accept the swerve drive state and telemeterize it to SmartDashboard and SignalLogger. */
+    /**
+     * Seconds between NetworkTables updates (50 Hz, the main loop's rate). telemeterize() is
+     * called on every odometry update, about 250 times a second. Publishing every one of those
+     * made the drive values about 85% of each .wpilog, because DataLogManager records every
+     * NetworkTables change. The .hoot log still gets every update.
+     */
+    private static final double kPublishPeriodSeconds = 0.02;
+
+    private double m_nextPublishTime = 0.0;  // Drive-state time (seconds) at which to publish next.
+
+    /**
+     * Accept the swerve drive state. Every update goes to the CTRE .hoot log (SignalLogger), at
+     * the full odometry rate. Only one update every kPublishPeriodSeconds goes to NetworkTables,
+     * so the dashboard and the .wpilog get it at 50 Hz.
+     */
     public void telemeterize(SwerveDriveState state) {
+        /* Write every update to the .hoot log file */
+        SignalLogger.writeStruct("DriveState/Pose", Pose2d.struct, state.Pose);
+        SignalLogger.writeStruct("DriveState/Speeds", ChassisSpeeds.struct, state.Speeds);
+        SignalLogger.writeStructArray("DriveState/ModuleStates", SwerveModuleState.struct, state.ModuleStates);
+        SignalLogger.writeStructArray("DriveState/ModuleTargets", SwerveModuleState.struct, state.ModuleTargets);
+        SignalLogger.writeStructArray("DriveState/ModulePositions", SwerveModulePosition.struct, state.ModulePositions);
+        SignalLogger.writeDouble("DriveState/OdometryPeriod", state.OdometryPeriod, "seconds");
+
+        // Publish to NetworkTables only once every kPublishPeriodSeconds. The next time is stepped
+        // from the last one, not from now, so the average stays 50 Hz even though updates don't
+        // land exactly on 20 ms. After a gap (e.g. a loop overrun) it restarts from now instead of
+        // publishing several times in a row to catch up.
+        if (state.Timestamp < m_nextPublishTime) {
+            return;
+        }
+        m_nextPublishTime += kPublishPeriodSeconds;
+        if (m_nextPublishTime <= state.Timestamp) {
+            m_nextPublishTime = state.Timestamp + kPublishPeriodSeconds;
+        }
+
         /* Telemeterize the swerve drive state */
         drivePose.set(state.Pose);
         driveSpeeds.set(state.Speeds);
@@ -94,14 +128,6 @@ public class Telemetry {
         driveModulePositions.set(state.ModulePositions);
         driveTimestamp.set(state.Timestamp);
         driveOdometryFrequency.set(1.0 / state.OdometryPeriod);
-
-        /* Also write to log file */
-        SignalLogger.writeStruct("DriveState/Pose", Pose2d.struct, state.Pose);
-        SignalLogger.writeStruct("DriveState/Speeds", ChassisSpeeds.struct, state.Speeds);
-        SignalLogger.writeStructArray("DriveState/ModuleStates", SwerveModuleState.struct, state.ModuleStates);
-        SignalLogger.writeStructArray("DriveState/ModuleTargets", SwerveModuleState.struct, state.ModuleTargets);
-        SignalLogger.writeStructArray("DriveState/ModulePositions", SwerveModulePosition.struct, state.ModulePositions);
-        SignalLogger.writeDouble("DriveState/OdometryPeriod", state.OdometryPeriod, "seconds");
 
         /* Telemeterize the pose to a Field2d */
         fieldTypePub.set("Field2d");
