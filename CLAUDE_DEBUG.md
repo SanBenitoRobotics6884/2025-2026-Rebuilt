@@ -134,6 +134,10 @@ How a move works now:
   other, the operator controller is probably never used, misleading auto command names). Not
   fixed yet: wait until motor 40 works so the fixes can be checked on the robot.
 - **Indexer (33):** coupler being installed; not yet run.
+- **Vision:** calibration fixed 2026-12-17 (see "Vision camera" below). Still to check on a real
+  hub face: single-tag readings of a hand-held tag are mostly `rejected: ambiguity`
+  (`MAX_SINGLE_TAG_AMBIGUITY` 0.2, readings 0.23-0.5); hub faces show two tags, which skip that
+  check. Then the hub distance and auto-aim, with the DS connected and the alliance set.
 - **Spin direction** and the first floor drive (see the swerve alignment note below).
 - **Lead screws whip and rattle when fully retracted**, because the free ends aren't supported.
   Mechanical fix (bearing or bushing at the free end). Could slow the last few rotations of a
@@ -182,8 +186,61 @@ How a move works now:
   `Camera_Module_v1` (`Constants.java`, `CAMERA_NAME`), so `Vision/Connected` stayed false and
   the robot got no results. Renamed in PhotonVision; PhotonVision now publishes under
   `/photonvision/Camera_Module_v1/` and `Vision/Status` reads "no targets" / "no new frames"
-  instead of "disconnected". Not yet checked with a tag in view (`Vision/TagCount` > 0).
+  instead of "disconnected". The old `/photonvision/Julio/...` topics stay in NT (not updating)
+  until PhotonVision restarts.
 - Pipeline 0 ("New Pipeline") is an AprilTag pipeline, using PhotonVision's default field layout.
+- **Exposure:** auto exposure is off and exposure/brightness are set by hand in the pipeline
+  (2026-12-17). That is normal for AprilTags: a short fixed exposure avoids motion blur. Re-check
+  the image on the practice field at each event, since venue lighting differs.
+- **Bad 640x480 calibration (found and fixed 2026-12-17):** with a tag 1.80 m in front of the
+  camera and about 0.25 m above it, PhotonVision reported `targetPose` x 0.19 m and a 55° upward
+  angle. Its 640x480 calibration has fx 54.8 / fy 59.0 px, about 10x too small (640x480 is the
+  1296x972 mode binned by 2, so it should be about 520 px). Every vision result depends on it
+  (field pose, hub distance and so the shooter RPM, auto-aim angle), so vision was wrong until
+  this was found; the "accepted" poses before that are not real. The other stored calibrations
+  look right: 1296x972 fx 1051 / fy 1049 (31 images), 1920x1080 fx 2093 / fy 2086 (37 images).
+  - **Workaround now:** pipeline 0 switched to 1296x972. Same tag: x 1.83 m (measured 1.80),
+    z 0.21 m, pitch 6.6°, yaw -0.15°, steady to ±8 mm. But only 9 fps and about 160 ms latency
+    (640x480 gave 33 fps, 70-100 ms): too slow to aim while moving.
+  - **Fix:** recalibrate at 640x480 in PhotonVision (Cameras page). Enter the board's square and
+    marker sizes exactly as measured on the printout, take 25+ images covering the whole frame at
+    varied angles and distances, and check fx / fy come out about 500-550 and the reprojection
+    error is under about 1 px before saving. Then switch the pipeline back to 640x480 and repeat
+    the 1.80 m check.
+  - **Done:** recalibrated at 640x480 with the camera turned away from the robot (the robot's
+    frame hides the bottom third of the image on the mount; a first try on the mount had no
+    corners there and put cy about 100 px low). 42 images, 7x7 ChArUco, squares 1.0125 in
+    (the printer prints 1.25% large; markers 0.759 in): fx 521.5 / fy 521.1, cx 290.1 / cy 215.8,
+    mean reprojection error 0.59 px. Matches the 1296x972 calibration scaled by half. Pipeline
+    back at 640x480: tag at a measured 1.80 m reads x 1.84 m (1296x972 gave 1.83), 34 fps, 61 ms.
+    The remaining 2% is probably the printed test tag's size (check its black square against
+    6.5 in) or where the distance was measured from.
+  - The bottom third of the camera's view is blocked by the robot, so tags low and close to the
+    robot can't be seen. If the camera is tilted up to clear it, set `CAM_PITCH` in
+    `Constants.java` to match (tilted up is a negative pitch in WPILib).
+- **Camera offsets re-measured 2026-12-17:** `CAM_XPOSE` 1.5 in forward, `CAM_YPOSE` 0,
+  `CAM_HEIGHT` 19.5 in, pitch/yaw/roll 0 (mounted level and straight). They were last season's
+  11.25 / 5 / 8.5 in, which made every robot-to-hub distance about 25 cm short. Checked with the
+  printed tag 10 at 3.549 m, centred (expected robot X 16.106, Y 4.034, heading 180): vision X
+  16.132 (+2.6 cm). Y scattered 3.36-4.58 and heading 168-188°; the Y error is exactly the
+  single-tag heading error times the distance (correlation 1.00, 4 cm left after removing it),
+  so the offsets are right and the scatter is the single-tag mirror ambiguity.
+- **Deferred: single-tag "trig solve".** PhotonVision's pose estimator can take the gyro heading
+  and use only a single tag's distance and direction, avoiding the ambiguous tag tilt. Held off
+  (2026-12-17) until there is a full or partial field to test with, and the two-tag hub-face
+  test shows how often only one tag is seen.
+- `Vision/LatencySeconds` is the age of the last *accepted* pose, not the camera's latency (that
+  is `/photonvision/Camera_Module_v1/latencyMillis`), so it climbs while readings are rejected.
+  - To read the stored calibrations: download `http://10.68.84.3:5800/api/settings/photonvision_config.zip`
+    (about 56 MB, needs a long curl timeout), extract `photon.sqlite`, and read the `cameras`
+    table's JSON (`calibrations[].resolution`, `cameraIntrinsics.data` = fx, 0, cx, 0, fy, cy, ...).
+    The live intrinsics are also on NT at `/photonvision/Camera_Module_v1/cameraIntrinsics`.
+- **Camera-relative distance and angle** are on NT under `/photonvision/Camera_Module_v1/`:
+  `targetPose` (Transform3d camera to best tag, meters: x forward, y left, z up), `targetYaw`,
+  `targetPitch`, `hasTarget`, `fps`, `latencyMillis`. Only the best tag; the full list is in
+  `result_proto5` (AdvantageScope decodes it). `Vision/HubDistanceMeters` and `HubYawDegrees`
+  (robot to hub middle) need the Driver Station connected with the alliance set: without it
+  `Vision/HubStatus` reads `no alliance`.
 - **Checking it from the Mac:** the web UI is a single-page app, so curl can't read its settings.
   `curl http://10.68.84.3:5800/api/utils/photonvision-journalctl.txt` returns a zip of
   PhotonVision's own log (camera nickname, pipeline type, NT connection); open it with `bsdtar`.
