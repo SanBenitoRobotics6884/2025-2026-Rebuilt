@@ -17,15 +17,15 @@
           }
         },
         {
-          "type": "path",
-          "data": {
-            "pathName": "LeftMid collect to pass"
-          }
-        },
-        {
           "type": "named",
           "data": {
             "name": "runIntakeCommand"
+          }
+        },
+        {
+          "type": "path",
+          "data": {
+            "pathName": "LeftMid collect to pass"
           }
         },
         {

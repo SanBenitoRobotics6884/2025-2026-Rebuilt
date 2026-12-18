@@ -31,7 +31,7 @@
   "rotationTargets": [
     {
       "waypointRelativePos": 0.755555555555555,
-      "rotationDegrees": 179.10748967464656
+      "rotationDegrees": -0.8925103253534417
     }
   ],
   "constraintZones": [],
@@ -47,13 +47,13 @@
   },
   "goalEndState": {
     "velocity": 0,
-    "rotation": 128.9780722680018
+    "rotation": -46.9
   },
   "reversed": false,
   "folder": null,
   "idealStartingState": {
     "velocity": 0,
-    "rotation": 178.8766972859246
+    "rotation": -1.1233027140754075
   },
   "useDefaultConstraints": true
 }
