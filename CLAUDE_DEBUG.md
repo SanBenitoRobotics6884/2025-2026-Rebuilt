@@ -112,16 +112,13 @@ How a move works now:
 
 ## Open items
 
-- **Storage roller motor 40 ("Rollers Motor") doesn't turn**, from Tuner or from the code (B
-  runs the indexer but not the rollers). It is on the CAN bus and blinks from Tuner. Nothing in
-  the code limits it, and the code never applies a config to it, so whatever settings are saved
-  on the motor apply. Next: watch its LEDs while holding B, run Self Test in Tuner, check its
-  saved soft limits / limit switches / peak duty cycle (or factory-default it), and check it
-  turns by hand.
+- **Storage roller motor 40 and the indexer (33) work (2026-12-17):** fixed and checked on the
+  robot by the mentor (motor 40 hadn't turned from Tuner or the code; the indexer needed its
+  shaft coupler). The cause of the motor 40 fault isn't recorded here.
 - **Rollers with the indexer (committed 2026-12-13, not yet tested on the robot):** the
   right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
-  with the indexer. B and the autos already ran both. Deployed 2026-12-16; test once motor 40
-  works.
+  with the indexer. B and the autos already ran both. Deployed 2026-12-16; motor 40 now works,
+  so this can be tested.
 - **B feeds independently of the shot, and the shot waits 1 s to stow (deployed 2026-12-17, not
   yet tested):** the shot needs the intake and outtake, so pulling the trigger used to cancel B
   and hold the indexer and rollers off until the shooter reached its RPM. Now B's own commands
@@ -132,8 +129,7 @@ How a move works now:
 - **Button mapping issues (2026-12-13):** `Docs/Controls/button-map.md` lists them (A reverses
   only the intake roller, the intake roller can restart after a shot, roller buttons cancel each
   other, the operator controller is probably never used, misleading auto command names). Not
-  fixed yet: wait until motor 40 works so the fixes can be checked on the robot.
-- **Indexer (33):** coupler being installed; not yet run.
+  fixed yet; motor 40 works now (2026-12-17), so the fixes can be checked on the robot.
 - **Autos faced the wrong way (fixed 2026-12-17, deployed, not yet run on the robot):** the
   shooter fires from the front and the intake is on the back, but every PathPlanner path was
   drawn the other way round, so every auto shot went toward our own wall and the collecting legs
