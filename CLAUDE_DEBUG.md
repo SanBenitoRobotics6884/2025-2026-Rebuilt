@@ -113,8 +113,9 @@ How a move works now:
 ## Open items
 
 - **Storage roller motor 40 and the indexer (33) work (2026-12-17):** fixed and checked on the
-  robot by the mentor (motor 40 hadn't turned from Tuner or the code; the indexer needed its
-  shaft coupler). The cause of the motor 40 fault isn't recorded here.
+  robot by the mentor. Motor 40 was a bad motor (it was on CAN and answered Blink in Tuner, but
+  wouldn't turn) and was replaced. The indexer motor wasn't coupled to the indexing wheels;
+  a shaft coupler was added. Nothing in the code was wrong for either.
 - **Rollers with the indexer (committed 2026-12-13, not yet tested on the robot):** the
   right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
   with the indexer. B and the autos already ran both. Deployed 2026-12-16; motor 40 now works,
