@@ -46,15 +46,19 @@ public final class Constants {
      */
     public static final int APRILTAG_PIPELINE_INDEX = 0;
 
-    /** Camera position relative to the robot origin. */
-    public static final double CAM_XPOSE = Units.inchesToMeters(11.25);
-    public static final double CAM_YPOSE = Units.inchesToMeters(5);
-    public static final double CAM_HEIGHT = Units.inchesToMeters(8.5);
+    /**
+     * Lens position relative to the robot origin (center of the robot, on the floor), in inches
+     * converted to meters: X forward, Y left, height above the floor. Measured on the robot
+     * 2026-12-17 (they were 11.25, 5 and 8.5 in from last season).
+     */
+    public static final double CAM_XPOSE = Units.inchesToMeters(1.5);
+    public static final double CAM_YPOSE = Units.inchesToMeters(0);
+    public static final double CAM_HEIGHT = Units.inchesToMeters(19.5);
 
     /**
      * Which way the lens points, in radians. Zero means the lens faces straight forward, level
      * with the floor. Rotation order is roll (twist), then pitch (tilt up/down), then yaw (turn
-     * left/right).
+     * left/right). Checked on the robot 2026-12-17: the camera is mounted level and straight.
      */
     public static final double CAM_YAW = Units.degreesToRadians(0);
     public static final double CAM_PITCH = Units.degreesToRadians(0);
