@@ -225,6 +225,15 @@ How a move works now:
   16.132 (+2.6 cm). Y scattered 3.36-4.58 and heading 168-188°; the Y error is exactly the
   single-tag heading error times the distance (correlation 1.00, 4 cm left after removing it),
   so the offsets are right and the scatter is the single-tag mirror ambiguity.
+- **PhotonVision settings backup:** `Docs/cfg_YYYYMMDD##.zip` (first: `cfg_2026121701.zip`,
+  after the 640x480 recalibration). It is the export from
+  `http://10.68.84.3:5800/api/settings/photonvision_config.zip` with the calibration snapshot
+  images and PhotonVision's logs taken out (60 MB down to 194 KB); `photon.sqlite` keeps the
+  camera name, both pipelines, exposure/gain and every calibration result. The full 60 MB export
+  is on the mentor's Mac (`~/frc/photonvision-backups/`), not in git. Restore through
+  PhotonVision's Settings page (import settings). Not yet tried with the slim zip. Pipeline 0
+  "New Pipeline": AprilTag, multi-tag on, decimate 1, auto exposure off, exposure 20198 (raw),
+  gain 57, brightness 54. Pipeline 1 "PLUTO" (AprilTag, multi-tag off) is unused by the code.
 - **Deferred: single-tag "trig solve".** PhotonVision's pose estimator can take the gyro heading
   and use only a single tag's distance and direction, avoiding the ambiguous tag tilt. Held off
   (2026-12-17) until there is a full or partial field to test with, and the two-tag hub-face

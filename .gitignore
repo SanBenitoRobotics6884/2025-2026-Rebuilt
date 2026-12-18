@@ -54,6 +54,8 @@
 *.nar
 *.ear
 *.zip
+# Except the PhotonVision settings backups (see CLAUDE_DEBUG.md, "Vision camera").
+!Docs/cfg_*.zip
 *.tar.gz
 *.rar
 
