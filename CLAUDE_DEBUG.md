@@ -134,6 +134,29 @@ How a move works now:
   other, the operator controller is probably never used, misleading auto command names). Not
   fixed yet: wait until motor 40 works so the fixes can be checked on the robot.
 - **Indexer (33):** coupler being installed; not yet run.
+- **Autos faced the wrong way (fixed 2026-12-17, deployed, not yet run on the robot):** the
+  shooter fires from the front and the intake is on the back, but every PathPlanner path was
+  drawn the other way round, so every auto shot went toward our own wall and the collecting legs
+  led with the front. This is why the autos weren't used last season. Every rotation in every
+  `.path` file (start, mid-path targets, end) was turned 180°; the angled shooting ends now face
+  the blue hub centre (4.63, 4.03) exactly (-46.9° at (2.76, 6.03), 47.8° at (2.24, 1.40)), and
+  the side starts are ±90° (square to the side wall, front toward the hub). The drive team
+  places the robot front-to-hub; each auto resets the heading to its first path's start, so the
+  placement must match. `./gradlew autoTiming` still passes (times within 0.15 s); it does not
+  check headings. The PLAYOFFS auto now starts the intake roller before its collecting leg (it
+  started after it). Still to do (later): autos shoot at a fixed 3000 RPM after a fixed 1 s wait
+  with no speed check and no auto-aim; "Middle start shoot" extends and runs the intake at the
+  shooting spot, then the shot retracts it (collects nothing, about 4 s); the collecting legs
+  turn 30-45° off the travel line near their ends; the auto names don't match their starting
+  paths ("Left start ..." starts from the right-start path and the PLAYOFFS "RightStart" auto
+  from the left-start path).
+- **Auto-aim audit (2026-12-17):** `Docs/auto_score_code_audit.md`, written by a separate session
+  from the code alone. Not yet acted on except the wrong-end finding above. Confirmed by reading
+  the code: `CommandSwerveDrivetrain.poseAt()` converts the timestamp to CTRE time twice (the
+  `samplePoseAt` override converts again), and `HubMath.shooterHasReachedRpm` has no upper limit.
+- **Teleop auto-aim not yet tried on the robot.** First check on blocks: tag a little right of
+  centre should steer for a clockwise turn. It only turns the robot (`kTurnP` 5, capped at
+  0.75 rot/s); translation comes only from the driver's left stick.
 - **Vision:** calibration fixed 2026-12-17 (see "Vision camera" below). Still to check on a real
   hub face: single-tag readings of a hand-held tag are mostly `rejected: ambiguity`
   (`MAX_SINGLE_TAG_AMBIGUITY` 0.2, readings 0.23-0.5); hub faces show two tags, which skip that
