@@ -55,6 +55,14 @@ public final class ExtensionStateMachine {
   private boolean m_softLimitReached;
 
   /**
+   * Furthest the requested retract may move the screws, in rotations, measured from where it
+   * starts. Infinity means all the way to S1. Set by every retract request.
+   */
+  private double m_retractDistanceRot = Double.POSITIVE_INFINITY;
+
+  private boolean m_shortRetract;  // True while the running retract stops short of S1 on purpose (m_retractDistanceRot).
+
+  /**
    * @param config tuning numbers for the {@link ScrewSync} this class drives
    * @param timeoutSeconds last-resort cap on one move, in case every other check is fooled
    * @param unhomedStepRot furthest one retract request may move the screws while not homed
@@ -96,6 +104,14 @@ public final class ExtensionStateMachine {
     return m_state == State.EXTENDING
         || m_state == State.RETRACTING
         || m_state == State.REALIGNING;
+  }
+
+  /**
+   * Run the next moves at this fraction of full speed (0 to 1). Stays until changed, so set it
+   * before every request that needs a particular speed.
+   */
+  public void setSpeedScale(double scale) {
+    m_sync.setSpeedScale(scale);
   }
 
   /** Where the left screw should be this loop, in rotations. Only meaningful while driving. */
@@ -144,9 +160,22 @@ public final class ExtensionStateMachine {
     request(1, leftPos, rightPos, extendedLimit, nowSeconds);
   }
 
-  /** Start moving in. Does nothing when S1 says it is already retracted (unless faulted). */
+  /** Start moving in, to S1. Does nothing when S1 says it is already retracted (unless faulted). */
   public void requestRetract(
       double leftPos, double rightPos, boolean retractedLimit, double nowSeconds) {
+    requestRetract(leftPos, rightPos, retractedLimit, Double.POSITIVE_INFINITY, nowSeconds);
+  }
+
+  /**
+   * Start moving in, but no further than {@code maxDistanceRot} from where the screws are now. The
+   * move ends at REST when it has gone that far, or earlier at S1. Stopping short is the plan, so
+   * it does not count as a missed sensor ({@link #lastMoveHitSoftLimit} stays false).
+   *
+   * @param maxDistanceRot furthest to move in, rotations; infinity means all the way to S1
+   */
+  public void requestRetract(
+      double leftPos, double rightPos, boolean retractedLimit, double maxDistanceRot, double nowSeconds) {
+    m_retractDistanceRot = maxDistanceRot;
     request(-1, leftPos, rightPos, retractedLimit, nowSeconds);
   }
 
@@ -235,8 +264,9 @@ public final class ExtensionStateMachine {
           startSynced(m_pendingDirection, leftPos, rightPos, nowSeconds);
         }
       } else {
-        // Before homing, stopping at the step limit is the plan, not a missed sensor.
-        m_softLimitReached = m_homed;
+        // Before homing, stopping at the step limit is the plan, not a missed sensor. So is a
+        // short retract stopping at its distance.
+        m_softLimitReached = m_homed && !m_shortRetract;
         m_state = State.REST;
       }
     }
@@ -331,14 +361,22 @@ public final class ExtensionStateMachine {
     m_lastDirection = direction;
     m_moveStartSeconds = nowSeconds;
 
-    // Retracting while not homed: the encoders' 0 is a guess, so allow only one short step in.
-    // Every other move uses the full travel limits.
-    if (direction < 0 && !m_homed) {
+    // How far in this move may go. Extends always use the full travel limits. A retract may go
+    // the smaller of:
+    //  - m_retractDistanceRot: a short retract asked for by the caller (infinity = to S1);
+    //  - m_unhomedStepRot, while not homed: the encoders' 0 is a guess, so only one short step.
+    // The stopping point never goes past the normal travel limit.
+    m_sync.resetTravelLimits();
+    m_shortRetract = false;
+    if (direction < 0) {
+      double distance = m_homed ? m_retractDistanceRot : Math.min(m_unhomedStepRot, m_retractDistanceRot);
       // Same start point ScrewSync uses for a retract: the screw that is further out.
-      double start = Math.max(leftPos, rightPos);
-      m_sync.setTravelLimits(start - m_unhomedStepRot, m_sync.maxTarget());
-    } else {
-      m_sync.resetTravelLimits();
+      double stopAt = Math.max(leftPos, rightPos) - distance;
+      if (stopAt > m_sync.minTarget()) {
+        m_sync.setTravelLimits(stopAt, m_sync.maxTarget());
+        // Homed and stopping short on purpose: arriving there is the plan, not a missed S1.
+        m_shortRetract = m_homed;
+      }
     }
     m_sync.startSynced(leftPos, rightPos, direction, nowSeconds);
     m_state = direction > 0 ? State.EXTENDING : State.RETRACTING;

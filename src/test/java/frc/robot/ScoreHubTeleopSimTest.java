@@ -7,7 +7,12 @@ package frc.robot;
 import static edu.wpi.first.units.Units.MetersPerSecond;
 import static edu.wpi.first.units.Units.RadiansPerSecond;
 import static edu.wpi.first.units.Units.RotationsPerSecond;
+import static frc.robot.Constants.Constants.Intake.kRotationsPerInch;
+import static frc.robot.Constants.Constants.Intake.kShotRetractInches;
+import static frc.robot.Constants.Constants.Intake.kShotRetractSpeedScale;
+import static frc.robot.Constants.Constants.Intake.kSyncSpeedRps;
 import static frc.robot.Constants.Constants.Outtake.kShooterVelocityRps;
+import static frc.robot.Constants.Constants.Outtake.kShotStowDelaySeconds;
 import static frc.robot.Constants.Constants.Score.kPoseFallbackMaxAgeSeconds;
 import static frc.robot.Constants.Constants.Vision.FIELD_LAYOUT;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,8 +63,9 @@ import org.junit.jupiter.api.Test;
  *       the RPM picked from distance, and a feed once the wheels reach speed.
  *   <li>In the opposing alliance's zone (both alliances), facing their hub or passing back: expect
  *       FIXED even with their hub's tags in view, the right stick turning the robot, and a feed.
- *   <li>Intake fully extended when the trigger is pulled: expect it to stow to S1 during the
- *       shot and go back out to S2 after release.
+ *   <li>Intake fully extended when the trigger is pulled: expect it to wait kShotStowDelaySeconds,
+ *       pull in kShotRetractInches (not all the way to S1) during the shot, and go back out to S2
+ *       after release.
  * </ol>
  *
  * <p>Run with {@code ./gradlew teleopSim}. Real time (the CTRE sim uses the wall clock), so it is
@@ -183,7 +189,8 @@ class ScoreHubTeleopSimTest {
         tag, 1.0);
     setAlliance(false);
 
-    // 3. Intake fully out when the trigger is pulled: it stows for the shot, then goes back out.
+    // 3. Intake fully out when the trigger is pulled: it pulls in part way for the shot, then goes
+    //    back out.
     runReExtendCase(facingAway,
         new ScoreHubCommand(m_drivetrain, m_outtake, m_intake, m_vision, driver, maxSpeed, maxTurn, 0.5));
 
@@ -292,8 +299,9 @@ class ScoreHubTeleopSimTest {
   }
 
   /**
-   * Extends the intake to S2, holds the right trigger until the intake has stowed to S1, releases,
-   * and checks that it goes back out to S2.
+   * Extends the intake to S2, holds the right trigger until the shot's pull-in has finished, checks
+   * it waited kShotStowDelaySeconds and pulled in kShotRetractInches (stopping short of S1),
+   * releases, and checks that it goes back out to S2.
    */
   void runReExtendCase(Pose2d start, ScoreHubCommand shot) throws InterruptedException {
     String name = "Intake out when the shot starts";
@@ -307,9 +315,22 @@ class ScoreHubTeleopSimTest {
     check(name, m_intake.isExtended(), "could not extend the intake to S2 before the shot");
 
     CommandScheduler.getInstance().schedule(shot);
-    double stowSeconds = runUntil(m_intake::isRetracted, kIntakeMoveLimitSeconds);
-    boolean stowed = m_intake.isRetracted();
-    runFor(0.3); // keep holding a moment after it reaches S1
+    double startRot = m_intake.simPosition();  // Where the intake is when the trigger is pulled, in rotations.
+
+    // Moved in by more than this many rotations means the pull-in has started.
+    double startedRot = 0.2;
+
+    // The pull-in should start after the delay, then stop by itself once it has gone
+    // kShotRetractInches. Allow twice the time that distance takes at the shot's speed.
+    double pullRot = kShotRetractInches * kRotationsPerInch;
+    double pullLimitSeconds = 2 * pullRot / (kSyncSpeedRps * kShotRetractSpeedScale);
+    double delaySeconds =
+        runUntil(() -> startRot - m_intake.simPosition() > startedRot, kShotStowDelaySeconds + 1.0);
+    double pullSeconds = runUntil(
+        () -> m_intake.getExtensionState() == State.REST, pullLimitSeconds);
+    double pulledInches = (startRot - m_intake.simPosition()) / kRotationsPerInch;
+    boolean pulledRight = Math.abs(pulledInches - kShotRetractInches) < 0.5 && !m_intake.isRetracted();
+    runFor(0.3); // keep holding a moment after it stops
 
     CommandScheduler.getInstance().cancel(shot); // release the trigger
     double backOutSeconds = runUntil(m_intake::isExtended, kIntakeMoveLimitSeconds);
@@ -317,14 +338,19 @@ class ScoreHubTeleopSimTest {
 
     m_report.add(name + ":");
     m_report.add(String.format("  extended to S2 in %.2f s before the shot", extendSeconds));
-    m_report.add(stowed
-        ? String.format("  trigger held: stowed to S1 in %.2f s", stowSeconds)
-        : "  trigger held: never reached S1");
+    m_report.add(String.format(
+        "  trigger held: started pulling in after %.2f s, stopped after %.2f s more, %.2f in pulled in",
+        delaySeconds, pullSeconds, pulledInches));
     m_report.add(backOut
         ? String.format("  trigger released: back out to S2 in %.2f s", backOutSeconds)
         : "  trigger released: did not go back out (state " + m_intake.getExtensionState() + ")");
 
-    check(name, stowed, "intake did not stow to S1 while the trigger was held");
+    check(name, delaySeconds >= kShotStowDelaySeconds - 0.1,
+        String.format("intake started pulling in after %.2f s, before the %.1f s delay",
+            delaySeconds, kShotStowDelaySeconds));
+    check(name, pulledRight,
+        String.format("intake pulled in %.2f in, expected %.1f in and stopping short of S1",
+            pulledInches, kShotRetractInches));
     check(name, backOut, "intake did not go back out to S2 after release");
   }
 

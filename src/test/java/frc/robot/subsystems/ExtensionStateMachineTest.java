@@ -197,6 +197,26 @@ class ExtensionStateMachineTest {
   }
 
   @Test
+  void shortRetractStopsAtItsDistanceWithoutASoftLimitWarning() {
+    m_left = m_right = kTravel;
+    m_machine.requestRetract(m_left, m_right, retracted(), 12.0, m_now);
+    assertEquals(State.RETRACTING, tick());
+    assertEquals(State.REST, runUntilStopped(5));
+    assertEquals(kTravel - 12.0, m_left, 0.3);
+    assertEquals(kTravel - 12.0, m_right, 0.3);
+    assertFalse(m_machine.lastMoveHitSoftLimit());
+  }
+
+  @Test
+  void shortRetractLongerThanTheTravelLeftStopsAtS1() {
+    m_left = m_right = 5.0;
+    m_machine.requestRetract(m_left, m_right, retracted(), 12.0, m_now);
+    assertEquals(State.REST, runUntilStopped(5));
+    assertTrue(retracted());
+    assertFalse(m_machine.lastMoveHitSoftLimit());
+  }
+
+  @Test
   void eachRetractPressWalksAnotherStepUntilS1() {
     powerUpNotHomedAt(20.0);
     retract();

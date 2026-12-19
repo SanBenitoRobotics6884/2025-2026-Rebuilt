@@ -129,6 +129,8 @@ public final class ScrewSync {
   private double m_advancedSince;  // How far the target has moved since m_lastAdvanceTime was last set, in rotations.
   private double m_badSince = Double.NaN;  // When the current fault condition was first seen; NaN while all is well.
 
+  private double m_speedScale = 1.0;  // Fraction of the config's speedRps that moves use, 0 to 1. See setSpeedScale().
+
   /** Starts IDLE with the config's travel limits. */
   public ScrewSync(Config config) {
     m_config = config;
@@ -142,6 +144,15 @@ public final class ScrewSync {
   public void setTravelLimits(double minTarget, double maxTarget) {
     m_minTarget = minTarget;
     m_maxTarget = maxTarget;
+  }
+
+  /**
+   * Run moves at a fraction of the config's speed, for example 0.75 for three-quarter speed. Takes
+   * effect on the next {@link #step}, and stays until changed again, so set it before starting a
+   * move. Values outside 0 to 1 are clamped.
+   */
+  public void setSpeedScale(double scale) {
+    m_speedScale = Math.max(0, Math.min(1, scale));
   }
 
   /** Go back to the config's travel limits. */
@@ -362,6 +373,7 @@ public final class ScrewSync {
     //  - how far the slower screw trails the target (full speed up to lagStart, 0 at twice that)
     double speed =
         m_config.speedRps
+            * m_speedScale
             * Math.min(
                 pace(Math.abs(apart), m_config.followTolerance),
                 pace(Math.max(behind(leftErr), behind(rightErr)), lagStart));
@@ -416,7 +428,8 @@ public final class ScrewSync {
     }
     // Full speed while the moving screw keeps up with its target, slowing to 0 as it falls behind
     // by twice the follow tolerance.
-    double speed = m_config.speedRps * pace(behind(movingPos - movingTarget), m_config.followTolerance);
+    double speed =
+        m_config.speedRps * m_speedScale * pace(behind(movingPos - movingTarget), m_config.followTolerance);
 
     // Move only when there is a speed and some time has passed (dt is 0 on the first step).
     if (speed > 0 && dt > 0) {

@@ -244,6 +244,20 @@ public final class Constants {
     public static final double kSyncSpeedRps = 15.0;
 
     /**
+     * Fraction of kSyncSpeedRps for the pull-in during a shot (0.35 = 35%, so the 6.5 in takes
+     * about 6.2 s). Normal extend and retract use full speed. Set 2026-12-18 from the first real
+     * shots.
+     */
+    public static final double kShotRetractSpeedScale = 0.35;
+
+    /**
+     * How far the intake pulls in during a shot, in inches of travel, to compact the fuel toward
+     * the indexer. The screws stop there (or earlier at S1) and the intake stays partly out; on
+     * release it goes back out if it was out. Full travel is kSensorTravelInches (11.75 in).
+     */
+    public static final double kShotRetractInches = 6.5;
+
+    /**
      * Inches the nut moves per turn of the screw. AndyMark am-3262a nut: 1/2-5 ACME, 5 threads
      * per inch, single start, so 1/5 = 0.2 in per turn.
      */
@@ -372,10 +386,11 @@ public final class Constants {
     public static final double kIndexerSlowScale = 0.25;
 
     /**
-     * Seconds after the shot starts before the intake starts to stow, so the shooter gets the
-     * first second to spin up on its own.
+     * Seconds after the shot starts before the intake starts to stow, so the shooter spins up
+     * and starts shooting before the intake begins pushing the fuel in. Was 1.0; 4.5 after the
+     * first real shots (2026-12-18), where the intake compacted the fuel too soon.
      */
-    public static final double kShotStowDelaySeconds = 1.0;
+    public static final double kShotStowDelaySeconds = 4.5;
   }
 
   /**

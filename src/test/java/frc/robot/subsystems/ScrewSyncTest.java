@@ -125,6 +125,21 @@ class ScrewSyncTest {
   }
 
   @Test
+  void speedScaleSlowsTheTarget() {
+    // At three-quarter speed the target moves at 0.75 of the config's 10 rot/s.
+    ScrewSync sync = new ScrewSync(config());
+    sync.setSpeedScale(0.75);
+    sync.startSynced(0, 0, 1, 0);
+    double now = 0;
+    for (int i = 0; i < 100; i++) {
+      now += kDt;
+      double pos = sync.leftTarget();
+      assertEquals(Result.RUNNING, sync.step(pos, pos, now));
+    }
+    assertEquals(7.5, sync.leftVelocity(), 1e-9);
+  }
+
+  @Test
   void jammedScrewStopsBoth() {
     Plant p = new Plant();
     p.sync.startSynced(0, 0, 1, 0);

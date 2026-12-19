@@ -422,11 +422,13 @@ public class IntakeSubsystem extends SubsystemBase {
 
   /** Start extending. The sync loop stops it when S2 triggers. Safe to call from auto. */
   public void extend() {
+    m_extension.setSpeedScale(1.0);
     m_extension.requestExtend(m_leftPos, m_rightPos, m_extended, Timer.getFPGATimestamp());
   }
 
-  /** Start retracting. The sync loop stops it when S1 triggers. Safe to call from auto. */
+  /** Start retracting at full speed. The sync loop stops it when S1 triggers. Safe to call from auto. */
   public void retract() {
+    m_extension.setSpeedScale(1.0);
     m_extension.requestRetract(m_leftPos, m_rightPos, m_retracted, Timer.getFPGATimestamp());
   }
 
@@ -437,7 +439,9 @@ public class IntakeSubsystem extends SubsystemBase {
   }
 
   /**
-   * Retract the extension for a shot. The first call remembers whether it was fully extended so
+   * Pull the extension in for a shot, to compact the fuel toward the indexer: at most
+   * kShotRetractInches (it stops there, or earlier at S1), at kShotRetractSpeedScale of full
+   * speed so the fuel is pushed in gently. The first call remembers whether it was fully extended so
    * {@link #restoreAfterShot()} can send it back out. Further calls during the same shot do
    * nothing, so a retract that stopped early is not restarted every loop.
    */
@@ -449,7 +453,9 @@ public class IntakeSubsystem extends SubsystemBase {
     // Send it back out after the shot if it is out now, or was on its way out.
     m_restoreExtensionAfterShot = isExtended() || m_extension.state() == State.EXTENDING;
     m_holdingShotRetraction = true;
-    retract();
+    m_extension.setSpeedScale(kShotRetractSpeedScale);
+    m_extension.requestRetract(
+        m_leftPos, m_rightPos, m_retracted, kShotRetractInches * kRotationsPerInch, Timer.getFPGATimestamp());
   }
 
   /** Extend again when the shot that retracted the intake had started extended. */
