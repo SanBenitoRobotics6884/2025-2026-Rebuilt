@@ -199,8 +199,16 @@ public final class Constants {
      */
     public static final double kIntakeRollerMinExtension = 0.75;
 
-    /** Duty cycle for the storage roller. */
+    /** Duty cycle for the storage roller. Positive moves fuel toward the indexer. */
     public static final double kStorageSpeed = 0.4;
+
+    /**
+     * Storage roller (motor 40) direction, set by the code at startup so it does not depend on
+     * what is saved on the motor (motor 40 was replaced 2026-12-17). Checked with B on its own
+     * (2026-12-18): Clockwise_Positive ran it backwards, so it is CounterClockwise_Positive, the
+     * factory default. B (and the shot's feed) should move fuel toward the indexer; X reverses it.
+     */
+    public static final InvertedValue kStorageRollerInverted = InvertedValue.CounterClockwise_Positive;
 
     /**
      * Which way the "left" screw motor (20, physically front-right) counts as positive. Positive must mean the intake moves OUT.

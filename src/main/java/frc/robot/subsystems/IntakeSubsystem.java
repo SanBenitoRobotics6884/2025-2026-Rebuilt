@@ -10,6 +10,7 @@ import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.StatusCode;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.CANdiConfiguration;
+import com.ctre.phoenix6.configs.MotorOutputConfigs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.NeutralOut;
 import com.ctre.phoenix6.controls.PositionVoltage;
@@ -145,6 +146,10 @@ public class IntakeSubsystem extends SubsystemBase {
     configureScrew(m_leftScrew, kLeftScrewInverted);
     configureScrew(m_rightScrew, rightInverted);
     configureCandi();
+
+    // Storage roller direction comes from the code, not from whatever is saved on the motor.
+    // Applying MotorOutputConfigs resets only that group (direction, neutral mode, output limits).
+    m_storageRoller.getConfigurator().apply(new MotorOutputConfigs().withInverted(kStorageRollerInverted));
 
     // Fresh readings for every sync check. The screw encoders report faster than the check runs:
     // at the same rate, the two drift in and out of step, so a check sometimes gets the previous
