@@ -6,6 +6,7 @@ package frc.robot.subsystems;
 
 import static frc.robot.Constants.Constants.Outtake.*;
 
+import com.ctre.phoenix6.configs.FeedbackConfigs;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.controls.StrictFollower;
 import com.ctre.phoenix6.controls.VelocityVoltage;
@@ -38,6 +39,18 @@ public class OuttakeSubsystem extends SubsystemBase {
     m_shooterLeader.getConfigurator().apply(shooterGains);
     m_shooterFollower.getConfigurator().apply(shooterGains);
     m_indexer.getConfigurator().apply(shooterGains);
+
+    // Make every speed here the motor's own shaft speed, whatever was saved on the motor before.
+    // Motor 34 had a Sensor To Mechanism Ratio of 60 saved (2026-12-18): it reported 1/60 of its
+    // real speed, so the shooter could never reach its target and ran at full voltage on every
+    // shot. Applying FeedbackConfigs resets only the feedback settings (ratio, sensor source); the
+    // motors' saved direction and current limits are left alone. The shooter wheels are 1:1 with
+    // the motor. The indexer is 3:1 (motor to output shaft) but stays in motor units, so kP, kV
+    // and its speed keep meaning motor rotations per second (output speed = motor speed / 3).
+    var motorUnits = new FeedbackConfigs().withSensorToMechanismRatio(1.0);
+    m_shooterLeader.getConfigurator().apply(motorUnits);
+    m_shooterFollower.getConfigurator().apply(motorUnits);
+    m_indexer.getConfigurator().apply(motorUnits);
 
     // Ask the leader for a fresh speed often enough that "are we at RPM yet?" is not a stale number.
     m_shooterLeader.getVelocity().setUpdateFrequency(50);
