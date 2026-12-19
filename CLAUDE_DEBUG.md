@@ -120,13 +120,14 @@ How a move works now:
   right-trigger shot now runs the storage rollers while the indexer feeds, and X reverses them
   with the indexer. B and the autos already ran both. Deployed 2026-12-16; motor 40 now works,
   so this can be tested.
-- **B feeds independently of the shot, and the shot waits 1 s to stow (deployed 2026-12-17, not
-  yet tested):** the shot needs the intake and outtake, so pulling the trigger used to cancel B
-  and hold the indexer and rollers off until the shooter reached its RPM. Now B's own commands
-  run only while the trigger is not held, and during a shot `ScoreHubCommand` feeds whenever B is
-  held (`feedButton`); releasing the trigger with B held restarts B's feed. The shot now starts
-  stowing the intake `kShotStowDelaySeconds` (1.0) after the trigger, so the shooter spins up
-  first. Side effect: a ball can be fed (at RPM, or with B) before the intake starts moving in.
+- **B feeds independently of the shot (2026-12-17):** B's own commands run only while the
+  trigger is not held; during a shot `ScoreHubCommand` feeds whenever B is held (`feedButton`).
+  B skips the speed check, so with fuel, hold it only once the shooter is at speed.
+- **Shot intake pull-in (tuned 2026-12-18 from real shots):** the shot waits
+  `kShotStowDelaySeconds` (4.5 s), then pulls the intake in `kShotRetractInches` (6.5 in) at
+  `kShotRetractSpeedScale` (35%), and the screws stop there (or at S1). It compacts the fuel; it
+  no longer stows fully. On release it goes back out to S2 at full speed if it was out. Autos use
+  the same pull-in but with no delay.
 - **Button mapping issues (2026-12-13):** `Docs/Controls/button-map.md` lists them (A reverses
   only the intake roller, the intake roller can restart after a shot, roller buttons cancel each
   other, the operator controller is probably never used, misleading auto command names). Not
@@ -151,9 +152,30 @@ How a move works now:
   from the code alone. Not yet acted on except the wrong-end finding above. Confirmed by reading
   the code: `CommandSwerveDrivetrain.poseAt()` converts the timestamp to CTRE time twice (the
   `samplePoseAt` override converts again), and `HubMath.shooterHasReachedRpm` has no upper limit.
-- **Teleop auto-aim not yet tried on the robot.** First check on blocks: tag a little right of
-  centre should steer for a clockwise turn. It only turns the robot (`kTurnP` 5, capped at
-  0.75 rot/s); translation comes only from the driver's left stick.
+- **Teleop auto-aim works on the floor (2026-12-18)**, with tags 9 and 10 (red hub face, 14.00 in
+  apart, centres 44.25 in up) and the DS on Red: hub 4° left, turned CCW and settled within
+  about 0.8 s, overshooting about 2°; hub distance 3.02 m against 3.03 m from the pose. Only
+  turns; translation comes only from the driver's left stick. Open:
+  - The shot's mode switched AUTO_AIM / FIXED repeatedly in one session (FIXED = outside our zone
+    or can't tell). Not yet looked at; check the logged pose against `HubMath.inAllianceZone`.
+  - In one session (three pulls) the camera lost the tags about 0.3 s after the intake started
+    in, and got them back only when it went out again; not seen in later sessions. If AUTO_AIM
+    drops to POSE mid-shot, look at the camera image with the intake in.
+  - `HubTagCount` flips between 1 and 2, and single-tag hub angles wobble about ±3°.
+- **Shooter (fixed 2026-12-18):** motor 34 had a Sensor To Mechanism Ratio of 60 saved on it, so
+  it reported 1/60 of its real speed (about 96 RPM while spinning about 5760), could never reach
+  its target, and ran at full voltage on every shot (so the trigger never fed, and last season's
+  shots were always flat out). `OuttakeSubsystem` now sets the ratio to 1 on 34, 62 and the
+  indexer at startup. Now 3000 RPM in 0.75 s and held (2950-3110). The distance-to-RPM line has
+  never really been used before, so it needs tuning with fuel; kV runs slightly high. The
+  shooter is 1:1 with its wheels, the indexer 3:1 (kept in motor units).
+- **Storage roller direction (2026-12-18):** set in code (`kStorageRollerInverted`,
+  CounterClockwise_Positive) since motor 40 was replaced. When checking a roller direction, use
+  B on its own: X reverses the storage rollers and indexer on purpose (that caused one wrong
+  "backwards" report and a wrong flip).
+- **Simulation tests are flaky:** `./gradlew teleopSim` fails intermittently in different cases
+  each run (hub sighting lost, mode POSE instead of AUTO_AIM, RPM slightly off); also at the
+  commit before these changes. The intake pull-in case passes every time.
 - **Vision:** calibration fixed 2026-12-17 (see "Vision camera" below). Still to check on a real
   hub face: single-tag readings of a hand-held tag are mostly `rejected: ambiguity`
   (`MAX_SINGLE_TAG_AMBIGUITY` 0.2, readings 0.23-0.5); hub faces show two tags, which skip that
