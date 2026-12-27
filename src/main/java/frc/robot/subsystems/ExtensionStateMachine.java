@@ -62,6 +62,8 @@ public final class ExtensionStateMachine {
 
   private boolean m_shortRetract;  // True while the running retract stops short of S1 on purpose (m_retractDistanceRot).
 
+  private double m_approachRps = Double.POSITIVE_INFINITY;  // Soft-landing speed, rot/s; also the cap while not homed.
+
   /**
    * @param config tuning numbers for the {@link ScrewSync} this class drives
    * @param timeoutSeconds last-resort cap on one move, in case every other check is fooled
@@ -104,6 +106,21 @@ public final class ExtensionStateMachine {
     return m_state == State.EXTENDING
         || m_state == State.RETRACTING
         || m_state == State.REALIGNING;
+  }
+
+  /**
+   * Turn on the soft landing (see {@link ScrewSync#setEndApproach}): within {@code zoneRot} of S1
+   * or S2 the screws move no faster than {@code capRps}. While not homed the ends are not known,
+   * so every move is capped at {@code capRps} instead.
+   *
+   * @param lowEnd S1's position once homed, rotations (0)
+   * @param highEnd S2's position once homed, rotations (the full travel)
+   * @param zoneRot how far before an end to slow down, rotations; 0 turns it off
+   * @param capRps the landing speed, rotations per second
+   */
+  public void setEndApproach(double lowEnd, double highEnd, double zoneRot, double capRps) {
+    m_sync.setEndApproach(lowEnd, highEnd, zoneRot, capRps);
+    m_approachRps = capRps;
   }
 
   /**
@@ -328,6 +345,7 @@ public final class ExtensionStateMachine {
     if (m_state == State.FAULT || outOfLine) {
       m_pendingDirection = direction;
       m_moveStartSeconds = nowSeconds;
+      applySpeedCap();
       m_sync.startRealign(leftPos, rightPos, m_lastDirection, nowSeconds);
       m_state = State.REALIGNING;
       return;
@@ -385,7 +403,16 @@ public final class ExtensionStateMachine {
         m_shortRetract = true;
       }
     }
+    applySpeedCap();
     m_sync.startSynced(leftPos, rightPos, direction, nowSeconds);
     m_state = direction > 0 ? State.EXTENDING : State.RETRACTING;
+  }
+
+  /**
+   * Before homing the encoders' 0 is a guess, so the soft landing cannot know where the ends are:
+   * cap every move at the landing speed instead. Once homed there is no overall cap.
+   */
+  private void applySpeedCap() {
+    m_sync.setSpeedCap(m_homed ? Double.POSITIVE_INFINITY : m_approachRps);
   }
 }

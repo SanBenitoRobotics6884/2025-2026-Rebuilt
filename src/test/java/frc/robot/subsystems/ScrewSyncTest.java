@@ -140,6 +140,59 @@ class ScrewSyncTest {
   }
 
   @Test
+  void softLandingSlowsTheTargetNearTheEnd() {
+    // Ends at 0 and 40; within 4 rotations of the end it is heading for, at most 3 rot/s.
+    ScrewSync sync = new ScrewSync(config());
+    sync.setEndApproach(0, 40, 4, 3);
+    sync.startSynced(20, 20, -1, 0);
+    double now = 0;
+    double fastest = 0;
+    double fastestInZone = 0;
+    while (sync.leftTarget() > 0.5 && now < 10) {
+      now += kDt;
+      double pos = sync.leftTarget();
+      sync.step(pos, pos, now);
+      double speed = Math.abs(sync.leftVelocity());
+      if (sync.leftTarget() > 5) {
+        fastest = Math.max(fastest, speed);
+      } else if (sync.leftTarget() < 4) {
+        fastestInZone = Math.max(fastestInZone, speed);
+      }
+    }
+    assertEquals(10.0, fastest, 1e-9);  // Full config speed away from the end.
+    assertEquals(3.0, fastestInZone, 1e-9);  // Landing speed near it.
+  }
+
+  @Test
+  void softLandingDoesNotSlowAMoveAwayFromTheEnd() {
+    // Extending from 1 rotation: inside the zone around the low end, but moving away from it.
+    ScrewSync sync = new ScrewSync(config());
+    sync.setEndApproach(0, 40, 4, 3);
+    sync.startSynced(1, 1, 1, 0);
+    double now = 0;
+    for (int i = 0; i < 20; i++) {
+      now += kDt;
+      double pos = sync.leftTarget();
+      sync.step(pos, pos, now);
+    }
+    assertEquals(10.0, sync.leftVelocity(), 1e-9);
+  }
+
+  @Test
+  void speedCapLimitsEveryMove() {
+    ScrewSync sync = new ScrewSync(config());
+    sync.setSpeedCap(2.5);
+    sync.startSynced(20, 20, -1, 0);
+    double now = 0;
+    for (int i = 0; i < 50; i++) {
+      now += kDt;
+      double pos = sync.leftTarget();
+      sync.step(pos, pos, now);
+    }
+    assertEquals(-2.5, sync.leftVelocity(), 1e-9);
+  }
+
+  @Test
   void jammedScrewStopsBoth() {
     Plant p = new Plant();
     p.sync.startSynced(0, 0, 1, 0);

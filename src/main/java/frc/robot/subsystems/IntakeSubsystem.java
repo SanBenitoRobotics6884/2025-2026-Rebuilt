@@ -147,6 +147,10 @@ public class IntakeSubsystem extends SubsystemBase {
     configureScrew(m_rightScrew, rightInverted);
     configureCandi();
 
+    // Soft landing: slow down near S1 (0) and S2 (kTravelRotations) so the nuts are not driven
+    // into the ends at full speed. Before homing, every move runs at the landing speed.
+    m_extension.setEndApproach(0.0, kTravelRotations, kEndApproachRot, kEndApproachRps);
+
     // Storage roller direction comes from the code, not from whatever is saved on the motor.
     // Applying MotorOutputConfigs resets only that group (direction, neutral mode, output limits).
     m_storageRoller.getConfigurator().apply(new MotorOutputConfigs().withInverted(kStorageRollerInverted));

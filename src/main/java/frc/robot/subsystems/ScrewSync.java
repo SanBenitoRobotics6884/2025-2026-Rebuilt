@@ -131,6 +131,18 @@ public final class ScrewSync {
 
   private double m_speedScale = 1.0;  // Fraction of the config's speedRps that moves use, 0 to 1. See setSpeedScale().
 
+  private double m_speedCapRps = Double.POSITIVE_INFINITY;  // Highest target speed for every move, rot/s. See setSpeedCap().
+
+  /**
+   * Soft landing (see setEndApproach): within m_approachZoneRot of an end, in the direction of
+   * travel, the target moves no faster than m_approachRps. The ends are the sensor positions, in
+   * rotations. A zone of 0 turns it off (the default).
+   */
+  private double m_approachLowEnd;
+  private double m_approachHighEnd;
+  private double m_approachZoneRot;
+  private double m_approachRps = Double.POSITIVE_INFINITY;
+
   /** Starts IDLE with the config's travel limits. */
   public ScrewSync(Config config) {
     m_config = config;
@@ -153,6 +165,31 @@ public final class ScrewSync {
    */
   public void setSpeedScale(double scale) {
     m_speedScale = Math.max(0, Math.min(1, scale));
+  }
+
+  /**
+   * Turn on the soft landing: once the target is within {@code zoneRot} of an end, moving toward
+   * it, it moves no faster than {@code capRps}, so the screws arrive gently instead of driving
+   * the nuts into the end at full speed. Applies to synced moves and realigns. Stays until changed.
+   *
+   * @param lowEnd where the retracted end is, rotations (S1)
+   * @param highEnd where the extended end is, rotations (S2)
+   * @param zoneRot how far before an end the slow-down starts, rotations; 0 turns it off
+   * @param capRps the target speed inside the zone, rotations per second
+   */
+  public void setEndApproach(double lowEnd, double highEnd, double zoneRot, double capRps) {
+    m_approachLowEnd = lowEnd;
+    m_approachHighEnd = highEnd;
+    m_approachZoneRot = Math.max(0, zoneRot);
+    m_approachRps = capRps;
+  }
+
+  /**
+   * Cap the target speed of every move, in rotations per second, wherever the screws are; infinity
+   * for no cap. Used while not homed, when the ends are not known. Stays until changed.
+   */
+  public void setSpeedCap(double capRps) {
+    m_speedCapRps = capRps;
   }
 
   /** Go back to the config's travel limits. */
@@ -378,6 +415,10 @@ public final class ScrewSync {
                 pace(Math.abs(apart), m_config.followTolerance),
                 pace(Math.max(behind(leftErr), behind(rightErr)), lagStart));
 
+    // Never faster than the speed cap or, near an end, the soft landing. Judged from where a
+    // full-speed step would put the target, so it slows before entering the zone, not one step in.
+    speed = Math.min(speed, speedLimit(m_leftTarget + m_direction * speed * dt, m_direction));
+
     // Move only when there is a speed and some time has passed (dt is 0 on the first step).
     if (speed > 0 && dt > 0) {
       double next = m_leftTarget + m_direction * speed * dt;
@@ -431,6 +472,10 @@ public final class ScrewSync {
     double speed =
         m_config.speedRps * m_speedScale * pace(behind(movingPos - movingTarget), m_config.followTolerance);
 
+    // Never faster than the speed cap or, near an end, the soft landing. Judged from where a
+    // full-speed step would put the target, so it slows before entering the zone, not one step in.
+    speed = Math.min(speed, speedLimit(movingTarget + m_direction * speed * dt, m_direction));
+
     // Move only when there is a speed and some time has passed (dt is 0 on the first step).
     if (speed > 0 && dt > 0) {
       double next = movingTarget + m_direction * speed * dt;
@@ -450,6 +495,26 @@ public final class ScrewSync {
       advanced(speed * dt, now);
     }
     return Result.RUNNING;
+  }
+
+  /**
+   * The fastest a target at {@code target}, moving in {@code direction}, may go this step: the
+   * speed cap, and the soft-landing speed once it is within the approach zone of the end it is
+   * heading for.
+   *
+   * @param target where the target would be after this step at full speed, rotations
+   * @param direction +1 out (toward the high end), -1 in (toward the low end)
+   * @return the speed limit, rotations per second (infinity for none)
+   */
+  private double speedLimit(double target, int direction) {
+    double limit = m_speedCapRps;
+
+    // Distance left to the end it is moving toward. Inside the zone, also cap at the landing speed.
+    double toEnd = direction > 0 ? m_approachHighEnd - target : target - m_approachLowEnd;
+    if (m_approachZoneRot > 0 && toEnd < m_approachZoneRot) {
+      limit = Math.min(limit, m_approachRps);
+    }
+    return limit;
   }
 
   /**

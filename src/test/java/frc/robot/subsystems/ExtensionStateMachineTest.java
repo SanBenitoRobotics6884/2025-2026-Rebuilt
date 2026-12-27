@@ -239,6 +239,42 @@ class ExtensionStateMachineTest {
   }
 
   @Test
+  void notHomedMovesRunAtTheLandingSpeed() {
+    // Before homing the ends are not known, so the walk-in step runs at the landing speed (3)
+    // throughout, not the config's full 10 rot/s.
+    m_machine.setEndApproach(0, kTravel, 4, 3);
+    powerUpNotHomedAt(20.0);
+    retract();
+    double fastest = 0;
+    for (int i = 0; i < 300 && m_machine.isDriving(); i++) {
+      tick();
+      fastest = Math.max(fastest, Math.abs(m_machine.leftVelocity()));
+    }
+    assertEquals(3.0, fastest, 1e-9);
+  }
+
+  @Test
+  void homedRetractRunsFullSpeedUntilTheLandingZone() {
+    m_machine.setEndApproach(0, kTravel, 4, 3);
+    m_left = m_right = kTravel;
+    retract();
+    double fastestOutside = 0;
+    double fastestInside = 0;
+    for (int i = 0; i < 1000 && m_machine.isDriving(); i++) {
+      tick();
+      double speed = Math.abs(m_machine.leftVelocity());
+      if (m_machine.leftTarget() > 5) {
+        fastestOutside = Math.max(fastestOutside, speed);
+      } else if (m_machine.leftTarget() < 4) {
+        fastestInside = Math.max(fastestInside, speed);
+      }
+    }
+    assertEquals(10.0, fastestOutside, 1e-9);
+    assertEquals(3.0, fastestInside, 1e-9);
+    assertTrue(retracted());
+  }
+
+  @Test
   void eachRetractPressWalksAnotherStepUntilS1() {
     powerUpNotHomedAt(20.0);
     retract();

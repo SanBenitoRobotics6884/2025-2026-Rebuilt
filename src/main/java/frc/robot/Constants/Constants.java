@@ -247,6 +247,16 @@ public final class Constants {
     public static final double kSyncSpeedRps = 39.0;
 
     /**
+     * Soft landing: within kEndApproachRot of S1 or S2 (moving toward it) the target moves no faster
+     * than kEndApproachRps, so the nuts arrive gently. Added 2026-12-27: at 39 rot/s the retract hit
+     * S1 at about 32 rot/s and wedged the right screw (motor 30) at its end, so the next extend could
+     * not move it (NO_PROGRESS / SCREWS_APART). It never jammed at 15. While not homed the ends are
+     * not known, so every move (the walk-in steps) runs at kEndApproachRps. Rotations and rot/s.
+     */
+    public static final double kEndApproachRot = 4.0;
+    public static final double kEndApproachRps = 10.0;
+
+    /**
      * Speed of the pull-in during a shot, in motor rotations per second: 5.25, so the 6.5 in takes
      * about 6.2 s. Tuned 2026-12-18 (35% of the then 15 rot/s). Normal extend and retract use
      * kSyncSpeedRps.
