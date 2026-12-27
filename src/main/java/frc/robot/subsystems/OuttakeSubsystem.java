@@ -6,13 +6,20 @@ package frc.robot.subsystems;
 
 import static frc.robot.Constants.Constants.Outtake.*;
 
+import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.FeedbackConfigs;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.controls.StrictFollower;
 import com.ctre.phoenix6.controls.VelocityVoltage;
 import com.ctre.phoenix6.hardware.TalonFX;
 
+import edu.wpi.first.units.measure.AngularVelocity;
+import edu.wpi.first.units.measure.Current;
+import edu.wpi.first.wpilibj.DriverStation;
 import edu.wpi.first.wpilibj.RobotBase;
+import edu.wpi.first.wpilibj.Timer;
+import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
+import frc.robot.subsystems.IndexerJamDetector.Output;
 import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 
@@ -25,6 +32,28 @@ public class OuttakeSubsystem extends SubsystemBase {
   // The feeder has its own request. Sharing one object with the shooter would let the feeder
   // speed overwrite the shooter speed if both are set in the same cycle.
   private final VelocityVoltage m_indexerRequest = new VelocityVoltage(1);
+
+  /** Indexer speed (rotations per second) and stator current (amps), read every loop for jam detection. */
+  private final StatusSignal<AngularVelocity> m_indexerVelocity = m_indexer.getVelocity();
+  private final StatusSignal<Current> m_indexerCurrent = m_indexer.getStatorCurrent();
+
+  /** Decides when the indexer is jammed and runs it backward to clear it. */
+  private final IndexerJamDetector m_jam =
+      new IndexerJamDetector(
+          new IndexerJamDetector.Config(
+              kIndexerJamSpeedFraction,
+              kIndexerJamSeconds,
+              kIndexerJamGraceSeconds,
+              kIndexerUnjamSeconds,
+              kIndexerMaxJams,
+              kIndexerJamWindowSeconds));
+
+  /**
+   * True while something wants the indexer feeding forward: set by index(), cleared by
+   * stopIndexer(), reverseIndex() and shootSlow(). While true, periodic() runs the jam detector and
+   * sets the indexer itself; while false it leaves the indexer to whoever set it last.
+   */
+  private boolean m_feedRequested;
 
   /** Simulated wheels. Null on the real robot. */
   private final OuttakeSim m_sim =
@@ -54,6 +83,48 @@ public class OuttakeSubsystem extends SubsystemBase {
 
     // Ask the leader for a fresh speed often enough that "are we at RPM yet?" is not a stale number.
     m_shooterLeader.getVelocity().setUpdateFrequency(50);
+
+    // The jam check reads the indexer every 20 ms loop.
+    m_indexerVelocity.setUpdateFrequency(50);
+    m_indexerCurrent.setUpdateFrequency(50);
+  }
+
+  /**
+   * Every loop: watch the indexer for a jam while a feed is requested, and run it forward, backward
+   * (to clear a jam) or stop as IndexerJamDetector decides. Also publishes the indexer values used
+   * to tune the jam detection.
+   */
+  @Override
+  public void periodic() {
+    StatusSignal.refreshAll(m_indexerVelocity, m_indexerCurrent);
+    double indexerRps = m_indexerVelocity.getValueAsDouble();
+    Output out = m_jam.update(m_feedRequested, indexerRps, kShooterVelocityRps, Timer.getFPGATimestamp());
+
+    // Only drive the indexer here while a feed is requested. Otherwise stopIndexer() or
+    // reverseIndex() (the X button) has already set it, and this must not undo that.
+    if (m_feedRequested) {
+      applyIndexer(out);
+    }
+    if (m_jam.justGaveUp()) {
+      DriverStation.reportWarning(
+          "Indexer jammed: " + kIndexerMaxJams + " jams within " + kIndexerJamWindowSeconds
+              + " s and reversing did not clear it. Indexer stopped until the feed is released.",
+          false);
+    }
+
+    SmartDashboard.putNumber("Outtake/IndexerRps", indexerRps);
+    SmartDashboard.putNumber("Outtake/IndexerAmps", m_indexerCurrent.getValueAsDouble());
+    SmartDashboard.putNumber("Outtake/IndexerJams", m_jam.totalJams());
+    SmartDashboard.putString("Outtake/IndexerJamState", m_jam.mode().name());
+  }
+
+  /** Set the indexer motor to what the jam detector decided. */
+  private void applyIndexer(Output out) {
+    switch (out) {
+      case FORWARD -> m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps));
+      case REVERSE -> m_indexer.setControl(m_indexerRequest.withVelocity(-kShooterVelocityRps));
+      default -> m_indexer.set(0);
+    }
   }
 
   /**
@@ -93,13 +164,25 @@ public class OuttakeSubsystem extends SubsystemBase {
     m_shooterFollower.setControl(new StrictFollower(kShooterLeaderId));
   }
 
-  /** Spin the feeder forward. This is what pushes a ball into the shooter. */
+  /**
+   * Spin the feeder forward. This is what pushes a ball into the shooter. Starts the jam check:
+   * from here until stopIndexer(), periodic() runs the indexer and reverses it briefly if it jams.
+   * Safe to call every loop.
+   */
   public void index() {
-    m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps));
+    m_feedRequested = true;
+
+    // Start right away, unless the jam detector is in the middle of reversing (or gave up):
+    // then periodic() keeps control, so calling this every loop cannot undo the reverse.
+    IndexerJamDetector.Mode mode = m_jam.mode();
+    if (mode == IndexerJamDetector.Mode.IDLE || mode == IndexerJamDetector.Mode.FEEDING) {
+      m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps));
+    }
   }
 
-  /** Spin the feeder backward. */
+  /** Spin the feeder backward (the X button). Ends any feed, and with it the jam check. */
   public void reverseIndex() {
+    m_feedRequested = false;
     m_indexer.setControl(m_indexerRequest.withVelocity(-kShooterVelocityRps));
   }
 
@@ -108,6 +191,9 @@ public class OuttakeSubsystem extends SubsystemBase {
     m_shooterLeader.setControl(
         m_velocityRequest.withVelocity(kShooterVelocityRps * kShooterSlowScale));
     m_shooterFollower.setControl(new StrictFollower(kShooterLeaderId));
+
+    // A slow feed has no jam check: the detector's target is the normal feed speed.
+    m_feedRequested = false;
     m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps * kIndexerSlowScale));
   }
 
@@ -116,7 +202,9 @@ public class OuttakeSubsystem extends SubsystemBase {
     m_shooterFollower.set(0);
   }
 
+  /** Stop the feeder. Ends any feed, and with it the jam check. */
   public void stopIndexer() {
+    m_feedRequested = false;
     m_indexer.set(0);
   }
 

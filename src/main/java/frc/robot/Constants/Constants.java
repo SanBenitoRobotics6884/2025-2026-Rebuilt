@@ -391,6 +391,23 @@ public final class Constants {
      * first real shots (2026-12-18), where the intake compacted the fuel too soon.
      */
     public static final double kShotStowDelaySeconds = 4.5;
+    /**
+     * Indexer jam clearing (see IndexerJamDetector). While a feed is requested, the indexer
+     * counts as stalled when it turns slower than kIndexerJamSpeedFraction of its target speed.
+     * Stalled for kIndexerJamSeconds is a jam: it runs backward for kIndexerUnjamSeconds, then
+     * forward again. After every start or restart it gets kIndexerJamGraceSeconds to speed up
+     * before it is watched. kIndexerMaxJams jams inside kIndexerJamWindowSeconds means the jam is
+     * not clearing: the indexer stops and the Driver Station shows "Indexer jammed" until the feed
+     * is released. All in seconds except the fraction (0 to 1) and the count. Starting values
+     * (2026-12-18); tune them from the Outtake/Indexer* dashboard values after real jams.
+     */
+    public static final double kIndexerJamSpeedFraction = 0.25;
+    public static final double kIndexerJamSeconds = 0.15;
+    public static final double kIndexerJamGraceSeconds = 0.5;
+    public static final double kIndexerUnjamSeconds = 0.5;
+    public static final int kIndexerMaxJams = 3;
+    public static final double kIndexerJamWindowSeconds = 5.0;
+
   }
 
   /**
