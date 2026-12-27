@@ -365,17 +365,24 @@ public final class ExtensionStateMachine {
     // the smaller of:
     //  - m_retractDistanceRot: a short retract asked for by the caller (infinity = to S1);
     //  - m_unhomedStepRot, while not homed: the encoders' 0 is a guess, so only one short step.
-    // The stopping point never goes past the normal travel limit.
+    // Both measured from the screw that is further out (the start point ScrewSync uses for a retract).
     m_sync.resetTravelLimits();
     m_shortRetract = false;
     if (direction < 0) {
       double distance = m_homed ? m_retractDistanceRot : Math.min(m_unhomedStepRot, m_retractDistanceRot);
-      // Same start point ScrewSync uses for a retract: the screw that is further out.
       double stopAt = Math.max(leftPos, rightPos) - distance;
-      if (stopAt > m_sync.minTarget()) {
+
+      // Which limit applies, in priority order:
+      //   1. Not homed: always the step, even below the normal travel limit. The positions are only
+      //      a guess (0 at power-up), so the normal limit means nothing yet; S1 ends the walk-in.
+      //   2. Homed, stopping short of the normal limit: the short retract, which ends at REST
+      //      without a missed-sensor warning.
+      //   3. Homed, the distance reaches past the normal limit: keep the normal limit (S1 stops it).
+      if (!m_homed) {
         m_sync.setTravelLimits(stopAt, m_sync.maxTarget());
-        // Homed and stopping short on purpose: arriving there is the plan, not a missed S1.
-        m_shortRetract = m_homed;
+      } else if (stopAt > m_sync.minTarget()) {
+        m_sync.setTravelLimits(stopAt, m_sync.maxTarget());
+        m_shortRetract = true;
       }
     }
     m_sync.startSynced(leftPos, rightPos, direction, nowSeconds);

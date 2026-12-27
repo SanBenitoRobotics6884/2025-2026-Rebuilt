@@ -29,12 +29,18 @@ class ExtensionStateMachineTest {
   double m_rightSpeed = 20.0;
   double m_now;
 
+  /**
+   * Where the fake S1 triggers, in encoder rotations. 0 once homed. Before homing the encoders read
+   * 0 wherever the intake really was at power-up, so S1 can be somewhere else (below 0).
+   */
+  double m_s1At = 0.0;
+
   boolean retracted() {
-    return Math.min(m_left, m_right) <= 0.05;
+    return Math.min(m_left, m_right) <= m_s1At + 0.05;
   }
 
   boolean extended() {
-    return Math.max(m_left, m_right) >= kTravel - 0.05;
+    return Math.max(m_left, m_right) >= m_s1At + kTravel - 0.05;
   }
 
   State tick() {
@@ -214,6 +220,22 @@ class ExtensionStateMachineTest {
     assertEquals(State.REST, runUntilStopped(5));
     assertTrue(retracted());
     assertFalse(m_machine.lastMoveHitSoftLimit());
+  }
+
+  @Test
+  void notHomedRetractFromZeroStillWalksAFullStep() {
+    // On the robot the encoders read 0 at power-up when the intake is between the sensors, so the
+    // first steps go below the normal travel limit. They must still be a full step each. Here the
+    // intake really is 30 rotations out, so S1 is at -30 on the encoders.
+    powerUpNotHomedAt(0.0);
+    m_s1At = -30.0;
+    retract();
+    assertEquals(State.REST, runUntilStopped(5));
+    assertEquals(-kUnhomedStep, m_left, 0.3);
+    assertEquals(-kUnhomedStep, m_right, 0.3);
+    retract();
+    assertEquals(State.REST, runUntilStopped(5));
+    assertEquals(-2 * kUnhomedStep, m_left, 0.3);
   }
 
   @Test
