@@ -7,7 +7,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "LeftStart to Mid Ready to collect"
+            "pathName": "Left Start to Mid Left"
           }
         },
         {
@@ -25,7 +25,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "LeftMid collect to pass"
+            "pathName": "Mid Left Collect to Pass"
           }
         },
         {
@@ -43,7 +43,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "From MidLeft Collect over hump to shoot"
+            "pathName": "Mid Left over Hump to Shot"
           }
         },
         {

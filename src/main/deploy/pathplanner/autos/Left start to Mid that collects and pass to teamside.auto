@@ -7,7 +7,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "Right start to middle ready to collect"
+            "pathName": "Right Start to Mid Right"
           }
         },
         {
@@ -25,7 +25,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "MidRight collect to pass"
+            "pathName": "Mid Right Collect to Pass"
           }
         },
         {
@@ -37,7 +37,7 @@
         {
           "type": "path",
           "data": {
-            "pathName": "from collecting to pass"
+            "pathName": "Mid Right Pass to Left Pass"
           }
         },
         {

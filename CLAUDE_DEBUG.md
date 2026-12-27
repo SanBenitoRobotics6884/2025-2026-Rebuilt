@@ -148,6 +148,36 @@ How a move works now:
   turn 30-45° off the travel line near their ends; the auto names don't match their starting
   paths ("Left start ..." starts from the right-start path and the PLAYOFFS "RightStart" auto
   from the left-start path).
+- **Paths renamed, new "Mid Shoot and Return" auto (2026-12-27, not yet run on the
+  robot):** every path is now named "<from> to <to>" after its linked
+  waypoints, and the autos were updated to match (the auto names themselves are unchanged):
+
+  | Old path name | New path name |
+  |---|---|
+  | middle start to shoot | Hub to Mid Shot |
+  | Right start to middle ready to collect | Right Start to Mid Right |
+  | LeftStart to Mid Ready to collect | Left Start to Mid Left |
+  | MidRight collect to pass | Mid Right Collect to Pass |
+  | LeftMid collect to pass | Mid Left Collect to Pass |
+  | from collecting to pass | Mid Right Pass to Left Pass |
+  | From MidLeft Collect over hump to shoot | Mid Left over Hump to Shot |
+  | From Collecting in Mid to Right start | Mid Right Pass to Teamside Shot (old name was wrong) |
+  | From shooting to right start | Teamside Shot to Right Start (no auto uses it) |
+
+  "New Path" was deleted (no auto used it). New path "Mid Shot to Hub" goes from the "Middle
+  facing hub" waypoint (2.28, 4.05) straight back to (3.40, 4.05), 0° throughout. That is about
+  10 cm short of the "middle start" hub-base spot (3.51, 4.05), so it shouldn't hit the hub; its
+  end point is not a linked waypoint. New auto "Mid Shoot and Return": Hub to Mid Shot, start the
+  shooter (fixed 3000 RPM), wait 1.0 s, rollers and indexer together, wait 2.0 s, stop indexer,
+  rollers and shooter, then Mid Shot to Hub. It does not extend or run the intake (the old
+  "Middle start shoot" does, which costs about 1.7 s at the 39 rot/s intake speed and collects
+  nothing). `./gradlew autoTiming`: 5.74 s (Middle start shoot 6.20 s). Still a fixed 1 s spin-up wait with no speed check.
+  Waypoint name to check: "Midleft pass" is at (6.41, 5.78), on the right-start half of the field
+  (y > 4.03), so "Mid Right Pass to Left Pass" follows its label, not where it is.
+- **Offline build broke (2026-12-27):** `./gradlew build --offline` failed with "No cached version
+  available for offline mode" for GradleRIO and its plugins. Gradle's cache still had their
+  metadata but the jars were gone, probably removed by Gradle's own cache cleanup. One online
+  `./gradlew build` fetched them again; `--offline` works after that.
 - **Auto-aim audit (2026-12-17):** `Docs/auto_score_code_audit.md`, written by a separate session
   from the code alone. Not yet acted on except the wrong-end finding above. Confirmed by reading
   the code: `CommandSwerveDrivetrain.poseAt()` converts the timestamp to CTRE time twice (the
