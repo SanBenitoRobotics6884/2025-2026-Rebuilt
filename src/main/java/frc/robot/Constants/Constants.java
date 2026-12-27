@@ -399,12 +399,14 @@ public final class Constants {
      * before it is watched. kIndexerMaxJams jams inside kIndexerJamWindowSeconds means the jam is
      * not clearing: the indexer stops and the Driver Station shows "Indexer jammed" until the feed
      * is released. All in seconds except the fraction (0 to 1) and the count. Starting values
-     * (2026-12-18); tune them from the Outtake/Indexer* dashboard values after real jams.
+     * (2026-12-18); tune them from the Outtake/Indexer* dashboard values after real jams. Unjam
+     * raised 0.5 to 1.0 s (2026-12-27): the first real jam was three fuel wedged in an opening
+     * made for two, and 0.5 s of reverse barely moved them (about 40 A each way, 0-7 rot/s).
      */
     public static final double kIndexerJamSpeedFraction = 0.25;
     public static final double kIndexerJamSeconds = 0.15;
     public static final double kIndexerJamGraceSeconds = 0.5;
-    public static final double kIndexerUnjamSeconds = 0.5;
+    public static final double kIndexerUnjamSeconds = 1.0;
     public static final int kIndexerMaxJams = 3;
     public static final double kIndexerJamWindowSeconds = 5.0;
 
