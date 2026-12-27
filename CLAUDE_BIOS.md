@@ -150,3 +150,33 @@ example "Alex R."), even if they give their full name, and add nothing else pers
       assumptions, then commit or push only when asked.
     - 2026-12-13: Wrote the team's commenting and coding style rules (`CLAUDE_CODING_STYLE.md`);
       cares that code and docs are readable by students.
+
+## Nesan Waran
+### Role : Mentor
+### User Names : nesan
+### BIO
+
+- B.S. Computer Science. University of California Santa Cruz
+- Current Professional Experience :
+    - Hollister High School, CTE Engineering Teacher (Principles of Engineering, Engineering II); Current since 2025
+    - San Benito Robotics, 501(c)(3), CEO; Current since 2023
+    - Podz.ai, Creator and Developer, SaaS platform for community organizations; Current, 4+ years
+- Previous Professional Experience :
+    - Eventbrite, ClearCare, Granite Media (acquired into 6sense);
+    - Senior Engineer, Engineering Lead, and Engineering Manager; 15+ years
+    - Video game development; Electronice Arts 2006;
+- Expertise:
+    - ~20 years of software engineering, with issued patents
+    - Full-stack web and SaaS development (Django, GraphQL, Vue.js, PostgreSQL)
+    - Cloud and deployment (Docker, GCP, AWS)
+    - Engineering education and project-based learning
+- Preferred Development Languages: Python, JavaScript
+- Mentor since 2019
+- Relevant Notes:
+    - 2026-12-27: Experienced software engineer. General programming, architecture and tooling
+      need no explanation; explain only how this code applies them.
+    - 2026-12-27: Knows FRC terminology and team operations; no definitions needed.
+    - 2026-12-27: Prefers natural, direct communication and concise, handoff-ready output,
+      without filler.
+    - 2026-12-27: Often hands work off to student leads, so code and docs should be clear
+      enough for a student to pick up without him.
