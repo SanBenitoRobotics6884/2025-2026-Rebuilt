@@ -239,16 +239,22 @@ public final class Constants {
 
     /**
      * How fast the shared target moves while both screws keep up, in motor rotations per second.
-     * The intake is slower than this whenever one screw has to wait for the other.
+     * The intake is slower than this whenever one screw has to wait for the other. Was 15 (a full
+     * move about 3.9 s, screws trailing the target by about 0.3 rot); 30 on 2026-12-27 (2.0 s,
+     * trailing about 0.43 rot, no extra whip, about 1 rot past S2 at the stop); then 39 the same
+     * day (about 1.55 s). Above about 0.5 rot of trailing the sync starts to slow the target.
      */
-    public static final double kSyncSpeedRps = 15.0;
+    public static final double kSyncSpeedRps = 39.0;
 
     /**
-     * Fraction of kSyncSpeedRps for the pull-in during a shot (0.35 = 35%, so the 6.5 in takes
-     * about 6.2 s). Normal extend and retract use full speed. Set 2026-12-18 from the first real
-     * shots.
+     * Speed of the pull-in during a shot, in motor rotations per second: 5.25, so the 6.5 in takes
+     * about 6.2 s. Tuned 2026-12-18 (35% of the then 15 rot/s). Normal extend and retract use
+     * kSyncSpeedRps.
      */
-    public static final double kShotRetractSpeedScale = 0.35;
+    public static final double kShotRetractRps = 5.25;
+
+    /** kShotRetractRps as a fraction of kSyncSpeedRps, the form the sync takes. Worked out, not tuned. */
+    public static final double kShotRetractSpeedScale = kShotRetractRps / kSyncSpeedRps;
 
     /**
      * How far the intake pulls in during a shot, in inches of travel, to compact the fuel toward
@@ -297,8 +303,8 @@ public final class Constants {
      * The shared target moves at full speed while the two screws are within this many rotations of
      * each other, slows as they get further apart, and stops at twice this. (Trailing the target
      * only slows it from kTrackingFaultRot / 3.) Pacing on the target error alone was too strict:
-     * a screw that keeps up still reads a loop or two behind (15 rps x 10 ms = 0.15 rot), so moves
-     * jittered and took 6-8 s instead of 4.
+     * a screw that keeps up still reads a loop or two behind (15 rps x 10 ms = 0.15 rot; 0.3 at
+     * 30 rps), so moves jittered and took 6-8 s instead of 4.
      */
     public static final double kFollowToleranceRot = 0.25;
 
@@ -386,12 +392,6 @@ public final class Constants {
     public static final double kIndexerSlowScale = 0.25;
 
     /**
-     * Seconds after the shot starts before the intake starts to stow, so the shooter spins up
-     * and starts shooting before the intake begins pushing the fuel in. Was 1.0; 4.5 after the
-     * first real shots (2026-12-18), where the intake compacted the fuel too soon.
-     */
-    public static final double kShotStowDelaySeconds = 4.5;
-    /**
      * Indexer jam clearing (see IndexerJamDetector). While a feed is requested, the indexer
      * counts as stalled when it turns slower than kIndexerJamSpeedFraction of its target speed.
      * Stalled for kIndexerJamSeconds is a jam: it runs backward for kIndexerUnjamSeconds, then
@@ -408,6 +408,12 @@ public final class Constants {
     public static final int kIndexerMaxJams = 3;
     public static final double kIndexerJamWindowSeconds = 5.0;
 
+    /**
+     * Seconds after the shot starts before the intake starts to stow, so the shooter spins up
+     * and starts shooting before the intake begins pushing the fuel in. Was 1.0; 4.5 after the
+     * first real shots (2026-12-18), where the intake compacted the fuel too soon.
+     */
+    public static final double kShotStowDelaySeconds = 4.5;
   }
 
   /**
