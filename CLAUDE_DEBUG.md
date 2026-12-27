@@ -190,7 +190,23 @@ How a move works now:
   loop is fast; moving the sync to its own thread would make it independent of loop overruns.
 - `DriverStation.silenceJoystickConnectionWarning(true)` was considered (the joystick
   "not available" warnings) but not added.
-- kP is still 2.0. Motion is smooth now, so it hasn't been raised.
+- **Intake speed raised 15 → 30 → 39 rot/s (2026-12-27)**, a full move about 1.55 s (was 3.9).
+  Screw trailing (target minus position): 0.28 rot at 15, 0.43 at 30, 0.56-0.67 at 39 (worst
+  0.97; fault at 1.5). The sync slows the target once a screw trails by kTrackingFaultRot / 3 =
+  0.5 rot, so at 39 two of three extends dipped briefly (target down to 11-15 rot/s, 1.62-1.68 s);
+  retracts stay at full speed. Past S2 at the stop: about 1 rot at 30, 0.4-1.3 at 39 (plenty of
+  room before the hard stop); past S1 under 0.6. No extra screw whip at 30 or 39. Next step if
+  extend needs to be smoother or faster: kScrewKp 2 → 3 (still 2.0), as its own change.
+- **Indexer jam clearing (2026-12-18, deployed, not yet seen a real jam):** `IndexerJamDetector`
+  reverses the indexer 0.5 s when it stalls below 25% of its target for 0.15 s while feeding, and
+  stops it with a DS warning after 3 jams in 5 s. Tune the `kIndexerJam*` constants from
+  `Outtake/IndexerRps`, `IndexerAmps`, `IndexerJams` and `IndexerJamState` in the log after real
+  jams.
+- **After a deploy the intake is often unhomed:** the code restarts, and the shot pull-in often
+  leaves the intake between the sensors. Retract (D-pad up) walks it in 7 rot per press until S1.
+  The walk-in was broken by the pull-in change and fixed 2026-12-27 (`451bae5`). The Talons keep
+  their positions through a code restart (only a power cycle loses them), so the code could keep
+  them instead; not done (needs a reliable way to tell a restart from a power cycle).
 
 ## Other fixes (2026-12-12)
 
@@ -318,7 +334,7 @@ How a move works now:
   positions and targets.
 - **Intake dashboard keys:** `SensorsOK`, `Homed`, `State`, `Fault`, `RetractedLimit`,
   `ExtendedLimit`, `S1Pin`, `S2Pin`, `LeftPos` / `RightPos`, `LeftTarget` / `RightTarget`,
-  `Apart`, `TargetRps` (15 = full speed), `ExtendedPercent`, `RollerAllowed`.
+  `Apart`, `TargetRps` (39 = full speed), `ExtendedPercent`, `RollerAllowed`.
 - **Never build from a OneDrive folder** on Windows: Gradle refuses the synced files. The
   Windows clone is at `C:\code\2025-2026-Rebuilt`.
 - **Talon FX LEDs:** both blinking orange together = good CAN, robot disabled (normal).
