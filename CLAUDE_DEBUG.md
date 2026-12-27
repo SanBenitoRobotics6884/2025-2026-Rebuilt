@@ -227,11 +227,29 @@ How a move works now:
   retracts stay at full speed. Past S2 at the stop: about 1 rot at 30, 0.4-1.3 at 39 (plenty of
   room before the hard stop); past S1 under 0.6. No extra screw whip at 30 or 39. Next step if
   extend needs to be smoother or faster: kScrewKp 2 → 3 (still 2.0), as its own change.
-- **Indexer jam clearing (2026-12-18, deployed, not yet seen a real jam):** `IndexerJamDetector`
-  reverses the indexer 0.5 s when it stalls below 25% of its target for 0.15 s while feeding, and
+- **Soft landing (2026-12-27, `0ef3935`):** at 39 rot/s the retract reached S1 at 31-33 rot/s and
+  wedged the right screw (motor 30, the front-left screw) at its end; on the next extend it did
+  not move at all (0.02 rot) and the sync faulted (NO_PROGRESS / SCREWS_APART), and realigning did
+  not free it (position control only gives about 2 V for 1 rot of error). It had to be freed by
+  hand. Now, once homed, the target moves at most `kEndApproachRps` (10) within `kEndApproachRot`
+  (4 rot, 0.8 in) of the end it is heading for; before homing every move runs at 10. On the
+  robot: arriving at 7-9 rot/s, 12 full moves with no faults, the right screw came off the end
+  every time; a full move 1.78-1.98 s. If a screw does wedge at an end again: disable, turn it by
+  hand slightly away from the end.
+- **Indexer jam clearing (2026-12-18):** `IndexerJamDetector` reverses the indexer
+  `kIndexerUnjamSeconds` when it stalls below 25% of its target for 0.15 s while feeding, and
   stops it with a DS warning after 3 jams in 5 s. Tune the `kIndexerJam*` constants from
-  `Outtake/IndexerRps`, `IndexerAmps`, `IndexerJams` and `IndexerJamState` in the log after real
-  jams.
+  `Outtake/IndexerRps`, `IndexerAmps`, `IndexerJams` and `IndexerJamState` in the log.
+  - First real jam (2026-12-27): three fuel wedged in an opening made for two. Detected 0.65 s
+    after the feed started (0.5 s grace + 0.15 s), as designed, but the 0.5 s reverse barely moved
+    the fuel (0-7 rot/s against -50 asked), it re-jammed twice and gave up. Reverse raised to
+    1.0 s; not yet seen on a jam.
+  - The indexer's stator current sat flat at 40-41 A whenever stalled, forward and reverse: looks
+    like a current limit saved on motor 33 (the code sets none). Not checked in Tuner yet.
+  - Not done yet: during the automatic reverse the storage rollers keep feeding forward (X
+    reverses both), which may hold the jam in. Reversing them with the indexer is the next step
+    if 1.0 s does not clear jams. The 0.5 s grace could also drop to about 0.3 s (the indexer
+    reached speed within 0.1 s).
 - **After a deploy the intake is often unhomed:** the code restarts, and the shot pull-in often
   leaves the intake between the sensors. Retract (D-pad up) walks it in 7 rot per press until S1.
   The walk-in was broken by the pull-in change and fixed 2026-12-27 (`451bae5`). The Talons keep
