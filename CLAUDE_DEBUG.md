@@ -125,7 +125,7 @@ How a move works now:
   B skips the speed check, so with fuel, hold it only once the shooter is at speed.
 - **Shot intake pull-in (tuned 2026-12-18 from real shots):** the shot waits
   `kShotStowDelaySeconds` (4.5 s), then pulls the intake in `kShotRetractInches` (6.5 in) at
-  `kShotRetractSpeedScale` (35%), and the screws stop there (or at S1). It compacts the fuel; it
+  `kShotRetractRps` (5.25 rot/s, about 6.2 s), and the screws stop there (or at S1). It compacts the fuel; it
   no longer stows fully. On release it goes back out to S2 at full speed if it was out. Autos use
   the same pull-in but with no delay.
 - **Button mapping issues (2026-12-13):** `Docs/Controls/button-map.md` lists them (A reverses
