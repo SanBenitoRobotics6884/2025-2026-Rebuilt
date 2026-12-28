@@ -236,20 +236,31 @@ How a move works now:
   robot: arriving at 7-9 rot/s, 12 full moves with no faults, the right screw came off the end
   every time; a full move 1.78-1.98 s. If a screw does wedge at an end again: disable, turn it by
   hand slightly away from the end.
-- **Indexer jam clearing (2026-12-18):** `IndexerJamDetector` reverses the indexer
-  `kIndexerUnjamSeconds` when it stalls below 25% of its target for 0.15 s while feeding, and
-  stops it with a DS warning after 3 jams in 5 s. Tune the `kIndexerJam*` constants from
-  `Outtake/IndexerRps`, `IndexerAmps`, `IndexerJams` and `IndexerJamState` in the log.
-  - First real jam (2026-12-27): three fuel wedged in an opening made for two. Detected 0.65 s
-    after the feed started (0.5 s grace + 0.15 s), as designed, but the 0.5 s reverse barely moved
-    the fuel (0-7 rot/s against -50 asked), it re-jammed twice and gave up. Reverse raised to
-    1.0 s; not yet seen on a jam.
-  - The indexer's stator current sat flat at 40-41 A whenever stalled, forward and reverse: looks
-    like a current limit saved on motor 33 (the code sets none). Not checked in Tuner yet.
-  - Not done yet: during the automatic reverse the storage rollers keep feeding forward (X
-    reverses both), which may hold the jam in. Reversing them with the indexer is the next step
-    if 1.0 s does not clear jams. The 0.5 s grace could also drop to about 0.3 s (the indexer
-    reached speed within 0.1 s).
+- **Indexer jam clearing (2026-12-18, reworked 2026-12-27):** `IndexerJamDetector` calls a jam
+  when the indexer stays below 25% of its target for 0.15 s while feeding (after a 0.5 s grace
+  period). Each jam in a row reverses longer: 1, 2, 3 s (`kIndexerUnjamSeconds` x jam number), and
+  a 4th gives up (indexer and storage rollers stop, DS warning) until the feed is released. Jams
+  count for 10 s; 5 s of jam-free feeding resets the count; releasing the trigger does not. While
+  feeding, the storage roller follows the jam state (backward while unjamming, stopped after a
+  give-up), like X. Dashboard: `Outtake/IndexerRps`, `IndexerAmps`, `IndexerJams`,
+  `IndexerJamState`, `IndexerJamLevel`.
+  - The jams are mechanical: three fuel arriving at an opening made for two.
+  - History on the robot: 0.5 s reverse barely moved them; 1.0 s with the rollers still feeding
+    forward: 6 of 8 reverses fought at 40 A (about -33 rot/s) and re-jammed; escalating with the
+    rollers reversing: 12 jams over a hopper-full, no give-ups, 10 of 12 reverses ran free
+    (-84 rot/s, 4-17 A). The two that fought were 3rd-level reverses the driver let go of.
+  - The indexer's stator current sits flat at 40-41 A when stalled: probably a current limit
+    saved on motor 33 (the code sets none). Not checked in Tuner yet.
+- **Indexer gearbox 3:1 → 5:1 (2026-12-27)** for more torque on jams. The indexer runs in motor
+  units: `kIndexerVelocityRps` = `kIndexerFeedRps` (16.7 at the output, unchanged) x
+  `kIndexerGearRatio` (5) = 83.3 motor rot/s; it feeds at 78-85. It no longer borrows the shooter's
+  `kShooterVelocityRps`. Storage rollers are 1:1.
+- **Feed hysteresis (2026-12-27, deployed, not yet run with fuel):** each fuel pulls the shooter
+  down 100-400 RPM, and with one 100 RPM threshold the trigger's feed stopped and restarted up to
+  24 times in 13 s, bunching fuel at the indexer (it looked to cause some jams). `HubMath.shouldFeed`
+  now starts within `kShooterReadyToleranceRpm` (100) of the target and stops only below
+  `kShooterFeedDropToleranceRpm` (500). Autos still feed on a fixed wait. Next possible step if
+  jams continue: feed at half speed for 0.5 s after each unjam.
 - **After a deploy the intake is often unhomed:** the code restarts, and the shot pull-in often
   leaves the intake between the sensors. Retract (D-pad up) walks it in 7 rot per press until S1.
   The walk-in was broken by the pull-in change and fixed 2026-12-27 (`451bae5`). The Talons keep
