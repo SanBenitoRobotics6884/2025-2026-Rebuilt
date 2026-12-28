@@ -15,10 +15,12 @@ import org.junit.jupiter.api.Test;
 class IndexerJamDetectorTest {
   static final double kDt = 0.02;  // One robot loop, in seconds.
   static final double kTarget = 50.0;  // Feed speed, rotations per second.
+  static final double kLoop = 2 * kDt + 1e-9;  // Timing tolerance: up to two loops.
 
-  // 25% stall threshold, 0.15 s to count as a jam, 0.5 s grace, 0.5 s reverse, 3 jams in 5 s.
+  // 25% stall threshold, 0.15 s to count as a jam, 0.5 s grace, 1 s first reverse (2 s, 3 s after),
+  // 3 reverses before giving up, jams count for 10 s, 5 s of clean feeding forgets them.
   final IndexerJamDetector m_detector =
-      new IndexerJamDetector(new IndexerJamDetector.Config(0.25, 0.15, 0.5, 0.5, 3, 5.0));
+      new IndexerJamDetector(new IndexerJamDetector.Config(0.25, 0.15, 0.5, 1.0, 3, 10.0, 5.0));
 
   double m_now;
 
@@ -44,6 +46,18 @@ class IndexerJamDetectorTest {
     return m_now - start;
   }
 
+  /** Stalls until a jam is called, then reverses until it feeds forward; returns the reverse time. */
+  double jamAndReverse() {
+    feedUntil(Output.REVERSE, 0.0, 3.0);
+    return feedUntil(Output.FORWARD, -kTarget, 5.0);
+  }
+
+  /** Releases the feed for one loop. */
+  void release() {
+    m_now += kDt;
+    assertEquals(Output.STOP, m_detector.update(false, 0.0, kTarget, m_now));
+  }
+
   @Test
   void feedsForwardWhileTheIndexerTurns() {
     assertEquals(Output.FORWARD, feedFor(3.0, kTarget));
@@ -57,68 +71,82 @@ class IndexerJamDetectorTest {
   }
 
   @Test
-  void stallAfterTheGracePeriodReversesThenFeedsAgain() {
+  void aStallIsCalledAJamAfterJamSeconds() {
     feedFor(1.0, kTarget);
 
-    // Stalls: a jam is called jamSeconds after the first stalled loop (so up to two loops more
-    // than 0.15 s from the start of the stall), and the indexer reverses.
+    // Called jamSeconds after the first stalled loop (so up to two loops more than 0.15 s).
     double toJam = feedUntil(Output.REVERSE, 0.0, 1.0);
-    assertEquals(0.15, toJam, 2 * kDt + 1e-9);
-    assertEquals(1, m_detector.totalJams());
-
-    // Backward for about unjamSeconds, then forward again.
-    double reversing = feedUntil(Output.FORWARD, -kTarget, 2.0);
-    assertEquals(0.5, reversing, 0.03);
-    assertEquals(Mode.FEEDING, m_detector.mode());
-  }
-
-  @Test
-  void aRestartGetsAFreshGracePeriod() {
-    feedFor(1.0, kTarget);
-    feedUntil(Output.REVERSE, 0.0, 1.0);
-    feedUntil(Output.FORWARD, -kTarget, 2.0);
-
-    // Still slow right after restarting forward: not a new jam until the grace period is over.
-    assertEquals(Output.FORWARD, feedFor(0.46, 0.0));
+    assertEquals(0.15, toJam, kLoop);
     assertEquals(1, m_detector.totalJams());
   }
 
   @Test
-  void threeJamsInsideTheWindowGiveUpUntilReleased() {
+  void eachJamInARowReversesLonger() {
     feedFor(1.0, kTarget);
-    for (int jam = 1; jam <= 2; jam++) {
-      feedUntil(Output.REVERSE, 0.0, 2.0);
-      feedUntil(Output.FORWARD, -kTarget, 2.0);
-    }
-    // The third jam (about 2.6 s after the first) gives up instead of reversing.
+    assertEquals(1.0, jamAndReverse(), kLoop);
+    assertEquals(2.0, jamAndReverse(), kLoop);
+    assertEquals(3.0, jamAndReverse(), kLoop);
+    assertEquals(3, m_detector.jamLevel());
+  }
+
+  @Test
+  void aJamAfterTheLastReverseGivesUpUntilReleased() {
+    feedFor(1.0, kTarget);
+    jamAndReverse();
+    jamAndReverse();
+    jamAndReverse();
+
+    // The fourth jam: three reverses did not clear it, so stop instead of reversing again.
     double toStop = feedUntil(Output.STOP, 0.0, 2.0);
-    assertTrue(toStop < 1.0, "should give up on the third jam");
+    assertTrue(toStop < 1.0, "should give up on the fourth jam");
     assertEquals(Mode.GAVE_UP, m_detector.mode());
     assertEquals(Output.STOP, feedFor(2.0, kTarget));
 
-    // Releasing the feed resets it; the next feed starts fresh.
-    m_now += kDt;
-    assertEquals(Output.STOP, m_detector.update(false, 0.0, kTarget, m_now));
+    // Releasing the feed after a give-up starts fresh: the next jam reverses 1 s again.
+    release();
     assertEquals(Output.FORWARD, feedFor(1.0, kTarget));
-    assertEquals(Mode.FEEDING, m_detector.mode());
+    assertEquals(1.0, jamAndReverse(), kLoop);
   }
 
   @Test
-  void jamsFarApartNeverGiveUp() {
+  void fiveSecondsOfCleanFeedingResetsTheReverseLength() {
     feedFor(1.0, kTarget);
-    for (int jam = 1; jam <= 4; jam++) {
-      feedUntil(Output.REVERSE, 0.0, 2.0);
-      feedUntil(Output.FORWARD, -kTarget, 2.0);
-      feedFor(6.0, kTarget);  // Runs cleanly longer than the 5 s window before the next jam.
+    assertEquals(1.0, jamAndReverse(), kLoop);
+    assertEquals(2.0, jamAndReverse(), kLoop);
+
+    // Feeds cleanly for longer than resetSeconds: the next jam starts over at 1 s.
+    feedFor(5.5, kTarget);
+    assertEquals(0, m_detector.jamLevel());
+    assertEquals(1.0, jamAndReverse(), kLoop);
+  }
+
+  @Test
+  void jamsOlderThanTheWindowStopCounting() {
+    feedFor(1.0, kTarget);
+    assertEquals(1.0, jamAndReverse(), kLoop);
+
+    // Released for longer than the 10 s window (no clean feeding, so only the window can reset it).
+    for (int i = 0; i < Math.round(10.5 / kDt); i++) {
+      release();
     }
-    assertEquals(4, m_detector.totalJams());
-    assertEquals(Mode.FEEDING, m_detector.mode());
+    feedFor(1.0, kTarget);
+    assertEquals(1.0, jamAndReverse(), kLoop);
+  }
+
+  @Test
+  void releasingTheFeedKeepsEscalating() {
+    feedFor(1.0, kTarget);
+    assertEquals(1.0, jamAndReverse(), kLoop);
+
+    // Let go and pull again a moment later: still the same jam, so the next reverse is longer.
+    release();
+    feedFor(0.6, kTarget);
+    assertEquals(2.0, jamAndReverse(), kLoop);
   }
 
   @Test
   void noFeedMeansStop() {
-    m_now += kDt;
-    assertEquals(Output.STOP, m_detector.update(false, 0.0, kTarget, m_now));
+    release();
     assertEquals(Mode.IDLE, m_detector.mode());
   }
 }

@@ -61,6 +61,10 @@ public class RobotContainer {
       kMaxVelocity, kMaxAcceleration, kMaxAngularVelocity, kMaxAngularAcceleration);
 
   public RobotContainer() {
+    // While feeding, the storage roller backs up with the indexer when it clears a jam, and stops
+    // if the indexer gives up, so it does not keep pushing fuel into the jam.
+    m_intake.setStorageFollows(m_outtake::jamMode);
+
     // Auto names stay as they are so existing PathPlanner files keep resolving.
     // One-shot commands set the motors and end. Held commands are for the driver buttons.
     NamedCommands.registerCommand("runIntakeCommand", m_intake.runOnce(m_intake::intake));

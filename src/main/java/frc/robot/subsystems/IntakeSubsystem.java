@@ -33,6 +33,7 @@ import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.Commands;
 import edu.wpi.first.wpilibj2.command.SubsystemBase;
 import frc.robot.subsystems.ExtensionStateMachine.State;
+import java.util.function.Supplier;
 
 /**
  * The intake: two lead screws that slide it out and in, the intake roller on the front, and the
@@ -374,9 +375,35 @@ public class IntakeSubsystem extends SubsystemBase {
     return Math.min(leftPos, rightPos) >= kIntakeRollerMinExtension * kTravelRotations;
   }
 
-  /** Dashboard only. The control work happens in {@link #syncLoop()}. */
+  /**
+   * The storage roller follows the indexer's jam clearing (see setStorageFollows): while feeding,
+   * it runs forward, backward while the indexer is unjamming, and stops if the indexer gave up.
+   */
+  private Supplier<IndexerJamDetector.Mode> m_indexerJamMode = () -> IndexerJamDetector.Mode.IDLE;
+
+  private boolean m_storageFeedRequested;  // True between runStorage() and stopStorage() / reverseStorage() / stopRollers().
+
+  /**
+   * Make the storage roller follow the indexer's jam clearing while it feeds: backward while the
+   * indexer reverses to clear a jam (like the X button), stopped if the indexer gave up, forward
+   * otherwise. Without this it always runs forward while feeding.
+   *
+   * @param jamMode the indexer's jam-clearing mode, for example OuttakeSubsystem::jamMode
+   */
+  public void setStorageFollows(Supplier<IndexerJamDetector.Mode> jamMode) {
+    m_indexerJamMode = jamMode;
+  }
+
+  /**
+   * Updates the dashboard, and keeps the storage roller in step with the indexer's jam clearing
+   * while a storage feed is requested. The screw control work happens in {@link #syncLoop()}.
+   */
   @Override
   public void periodic() {
+    if (m_storageFeedRequested) {
+      applyStorage();
+    }
+
     SmartDashboard.putString("Intake/State", m_extension.state().name());
     SmartDashboard.putString("Intake/Fault", m_extension.fault().name());
     SmartDashboard.putBoolean("Intake/Homed", m_extension.isHomed());
@@ -498,13 +525,31 @@ public class IntakeSubsystem extends SubsystemBase {
     m_intakeRollerRequest = -kIntakeSpeed;
   }
 
-  /** Run the storage roller at kStorageSpeed. Unlike the intake roller, it is not gated by the extension. */
+  /**
+   * Feed with the storage roller at kStorageSpeed until stopStorage(), stopRollers() or
+   * reverseStorage(). While feeding it follows the indexer's jam clearing (see setStorageFollows).
+   * Unlike the intake roller, it is not gated by the extension. Safe to call every loop.
+   */
   public void runStorage() {
-    m_storageRoller.set(kStorageSpeed);
+    m_storageFeedRequested = true;
+    applyStorage();
   }
 
-  /** Run the storage roller in reverse, at -kStorageSpeed. */
+  /**
+   * Set the storage roller for a feed: forward at kStorageSpeed, backward while the indexer is
+   * clearing a jam, stopped if it gave up.
+   */
+  private void applyStorage() {
+    switch (m_indexerJamMode.get()) {
+      case UNJAMMING -> m_storageRoller.set(-kStorageSpeed);
+      case GAVE_UP -> m_storageRoller.set(0);
+      default -> m_storageRoller.set(kStorageSpeed);
+    }
+  }
+
+  /** Run the storage roller in reverse, at -kStorageSpeed (the X button). Ends any storage feed. */
   public void reverseStorage() {
+    m_storageFeedRequested = false;
     m_storageRoller.set(-kStorageSpeed);
   }
 
@@ -512,11 +557,13 @@ public class IntakeSubsystem extends SubsystemBase {
   public void stopRollers() {
     m_intakeRollerRequest = 0;
     m_intakeRoller.set(0);
+    m_storageFeedRequested = false;
     m_storageRoller.set(0);
   }
 
   /** Stop the storage roller. */
   public void stopStorage() {
+    m_storageFeedRequested = false;
     m_storageRoller.set(0);
   }
 

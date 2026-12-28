@@ -46,7 +46,8 @@ public class OuttakeSubsystem extends SubsystemBase {
               kIndexerJamGraceSeconds,
               kIndexerUnjamSeconds,
               kIndexerMaxJams,
-              kIndexerJamWindowSeconds));
+              kIndexerJamWindowSeconds,
+              kIndexerJamResetSeconds));
 
   /**
    * True while something wants the indexer feeding forward: set by index(), cleared by
@@ -108,8 +109,9 @@ public class OuttakeSubsystem extends SubsystemBase {
     }
     if (m_jam.justGaveUp()) {
       DriverStation.reportWarning(
-          "Indexer jammed: " + kIndexerMaxJams + " jams within " + kIndexerJamWindowSeconds
-              + " s and reversing did not clear it. Indexer stopped until the feed is released.",
+          "Indexer jammed: still jammed after " + kIndexerMaxJams + " reverses (up to "
+              + kIndexerMaxJams * kIndexerUnjamSeconds + " s). Indexer and storage rollers stopped until"
+              + " the feed is released.",
           false);
     }
 
@@ -117,6 +119,16 @@ public class OuttakeSubsystem extends SubsystemBase {
     SmartDashboard.putNumber("Outtake/IndexerAmps", m_indexerCurrent.getValueAsDouble());
     SmartDashboard.putNumber("Outtake/IndexerJams", m_jam.totalJams());
     SmartDashboard.putString("Outtake/IndexerJamState", m_jam.mode().name());
+    SmartDashboard.putNumber("Outtake/IndexerJamLevel", m_jam.jamLevel());
+  }
+
+  /**
+   * What the jam clearing is doing to a feed right now: UNJAMMING while it runs the indexer backward,
+   * GAVE_UP once it has stopped it, FEEDING or IDLE otherwise. The storage rollers follow this, so
+   * they back up with the indexer and do not push fuel into it while it is stopped.
+   */
+  public IndexerJamDetector.Mode jamMode() {
+    return m_feedRequested ? m_jam.mode() : IndexerJamDetector.Mode.IDLE;
   }
 
   /** Set the indexer motor to what the jam detector decided. */

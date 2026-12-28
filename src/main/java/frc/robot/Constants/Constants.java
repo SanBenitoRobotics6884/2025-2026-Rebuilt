@@ -424,21 +424,28 @@ public final class Constants {
     /**
      * Indexer jam clearing (see IndexerJamDetector). While a feed is requested, the indexer
      * counts as stalled when it turns slower than kIndexerJamSpeedFraction of its target speed.
-     * Stalled for kIndexerJamSeconds is a jam: it runs backward for kIndexerUnjamSeconds, then
-     * forward again. After every start or restart it gets kIndexerJamGraceSeconds to speed up
-     * before it is watched. kIndexerMaxJams jams inside kIndexerJamWindowSeconds means the jam is
-     * not clearing: the indexer stops and the Driver Station shows "Indexer jammed" until the feed
-     * is released. All in seconds except the fraction (0 to 1) and the count. Starting values
-     * (2026-12-18); tune them from the Outtake/Indexer* dashboard values after real jams. Unjam
-     * raised 0.5 to 1.0 s (2026-12-27): the first real jam was three fuel wedged in an opening
-     * made for two, and 0.5 s of reverse barely moved them (about 40 A each way, 0-7 rot/s).
+     * Stalled for kIndexerJamSeconds is a jam. Each jam in a row reverses longer: the first
+     * kIndexerUnjamSeconds, the second twice that, the third three times (1, 2, 3 s), and the
+     * storage rollers reverse with the indexer. After kIndexerMaxJams reverses, one more jam means
+     * it is not clearing: the indexer and storage rollers stop and the Driver Station shows
+     * "Indexer jammed" until the feed is released. Jams count for kIndexerJamWindowSeconds, and
+     * kIndexerJamResetSeconds of feeding with no jam forgets them. After every start or restart
+     * the indexer gets kIndexerJamGraceSeconds to speed up before it is watched. All in seconds
+     * except the fraction (0 to 1) and the count.
+     *
+     * <p>History: starting values 2026-12-18. 2026-12-27: the first real jams were three fuel wedged
+     * in an opening made for two. 0.5 s of reverse barely moved them (raised to 1.0 s); then, with the
+     * 5:1 gearbox, 2 of 8 reverses ran free (about -85 rot/s, 6-10 A) and cleared it, but 6 fought at
+     * the 40 A limit (about -33 rot/s) with the storage rollers still feeding forward, and re-jammed.
+     * So the reverse now escalates and the storage rollers reverse too.
      */
     public static final double kIndexerJamSpeedFraction = 0.25;
     public static final double kIndexerJamSeconds = 0.15;
     public static final double kIndexerJamGraceSeconds = 0.5;
     public static final double kIndexerUnjamSeconds = 1.0;
     public static final int kIndexerMaxJams = 3;
-    public static final double kIndexerJamWindowSeconds = 5.0;
+    public static final double kIndexerJamWindowSeconds = 10.0;
+    public static final double kIndexerJamResetSeconds = 5.0;
 
     /**
      * Seconds after the shot starts before the intake starts to stow, so the shooter spins up
