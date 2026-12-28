@@ -74,8 +74,9 @@ public class OuttakeSubsystem extends SubsystemBase {
     // real speed, so the shooter could never reach its target and ran at full voltage on every
     // shot. Applying FeedbackConfigs resets only the feedback settings (ratio, sensor source); the
     // motors' saved direction and current limits are left alone. The shooter wheels are 1:1 with
-    // the motor. The indexer is 3:1 (motor to output shaft) but stays in motor units, so kP, kV
-    // and its speed keep meaning motor rotations per second (output speed = motor speed / 3).
+    // the motor. The indexer is geared (kIndexerGearRatio, 5:1 motor to output shaft) but stays in
+    // motor units, so kP, kV and kIndexerVelocityRps mean motor rotations per second (output
+    // speed = motor speed / kIndexerGearRatio). The storage rollers are 1:1.
     var motorUnits = new FeedbackConfigs().withSensorToMechanismRatio(1.0);
     m_shooterLeader.getConfigurator().apply(motorUnits);
     m_shooterFollower.getConfigurator().apply(motorUnits);
@@ -98,7 +99,7 @@ public class OuttakeSubsystem extends SubsystemBase {
   public void periodic() {
     StatusSignal.refreshAll(m_indexerVelocity, m_indexerCurrent);
     double indexerRps = m_indexerVelocity.getValueAsDouble();
-    Output out = m_jam.update(m_feedRequested, indexerRps, kShooterVelocityRps, Timer.getFPGATimestamp());
+    Output out = m_jam.update(m_feedRequested, indexerRps, kIndexerVelocityRps, Timer.getFPGATimestamp());
 
     // Only drive the indexer here while a feed is requested. Otherwise stopIndexer() or
     // reverseIndex() (the X button) has already set it, and this must not undo that.
@@ -121,8 +122,8 @@ public class OuttakeSubsystem extends SubsystemBase {
   /** Set the indexer motor to what the jam detector decided. */
   private void applyIndexer(Output out) {
     switch (out) {
-      case FORWARD -> m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps));
-      case REVERSE -> m_indexer.setControl(m_indexerRequest.withVelocity(-kShooterVelocityRps));
+      case FORWARD -> m_indexer.setControl(m_indexerRequest.withVelocity(kIndexerVelocityRps));
+      case REVERSE -> m_indexer.setControl(m_indexerRequest.withVelocity(-kIndexerVelocityRps));
       default -> m_indexer.set(0);
     }
   }
@@ -176,14 +177,14 @@ public class OuttakeSubsystem extends SubsystemBase {
     // then periodic() keeps control, so calling this every loop cannot undo the reverse.
     IndexerJamDetector.Mode mode = m_jam.mode();
     if (mode == IndexerJamDetector.Mode.IDLE || mode == IndexerJamDetector.Mode.FEEDING) {
-      m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps));
+      m_indexer.setControl(m_indexerRequest.withVelocity(kIndexerVelocityRps));
     }
   }
 
   /** Spin the feeder backward (the X button). Ends any feed, and with it the jam check. */
   public void reverseIndex() {
     m_feedRequested = false;
-    m_indexer.setControl(m_indexerRequest.withVelocity(-kShooterVelocityRps));
+    m_indexer.setControl(m_indexerRequest.withVelocity(-kIndexerVelocityRps));
   }
 
   /** Spin the shooter at half speed and the feeder at a quarter speed. */
@@ -194,7 +195,7 @@ public class OuttakeSubsystem extends SubsystemBase {
 
     // A slow feed has no jam check: the detector's target is the normal feed speed.
     m_feedRequested = false;
-    m_indexer.setControl(m_indexerRequest.withVelocity(kShooterVelocityRps * kIndexerSlowScale));
+    m_indexer.setControl(m_indexerRequest.withVelocity(kIndexerVelocityRps * kIndexerSlowScale));
   }
 
   public void stopShooter() {

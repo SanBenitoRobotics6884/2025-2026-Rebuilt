@@ -382,8 +382,28 @@ public final class Constants {
     /** "Outtake Indexer" in Phoenix Tuner. Was 50 here, which isn't on the bus (2026-12-12). */
     public static final int kIndexerId = 33;
 
-    /** Closed-loop shooter and indexer speed, in rotations per second, written as RPM / 60. */
+    /** Fixed shooter speed (FIXED shots, passes and autos), in rotations per second, written as RPM / 60. */
     public static final double kShooterVelocityRps = 3000.0 / 60.0;
+
+    /**
+     * Indexer gearbox, motor turns per output turn. 3:1 until 2026-12-27, then 5:1 for more torque
+     * to push through jams. The indexer is controlled in motor units (rotations per second at the
+     * motor), so this only converts between feed speed and motor speed.
+     */
+    public static final double kIndexerGearRatio = 5.0;
+
+    /**
+     * Feed speed at the indexer output shaft, in rotations per second. 16.7 is the feed speed it
+     * always had: 50 motor rot/s through the old 3:1. Kept the same after the change to 5:1.
+     */
+    public static final double kIndexerFeedRps = 50.0 / 3.0;
+
+    /**
+     * Indexer motor speed for feeding (and, backward, for clearing a jam), in rotations per second:
+     * kIndexerFeedRps x kIndexerGearRatio = 83.3 at 5:1. A Kraken X60 tops out near 100, so there
+     * is little headroom left. Worked out, not tuned.
+     */
+    public static final double kIndexerVelocityRps = kIndexerFeedRps * kIndexerGearRatio;
 
     /** Shooter and indexer speed gain, volts per rotation per second of speed error. */
     public static final double kP = 0.7;
@@ -398,7 +418,7 @@ public final class Constants {
     /** Multiplier on {@link #kShooterVelocityRps} for the slow shooter. */
     public static final double kShooterSlowScale = 0.5;
 
-    /** Multiplier on {@link #kShooterVelocityRps} for the indexer during a slow shot. */
+    /** Multiplier on {@link #kIndexerVelocityRps} for the indexer during a slow shot. */
     public static final double kIndexerSlowScale = 0.25;
 
     /**
