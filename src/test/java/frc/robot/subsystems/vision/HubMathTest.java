@@ -52,6 +52,28 @@ class HubMathTest {
   }
 
   @Test
+  void feedStartsAtTheReadyToleranceAndStopsOnlyBelowTheDropTolerance() {
+    double target = 3000.0;
+    double start = target - kShooterReadyToleranceRpm;
+    double stop = target - kShooterFeedDropToleranceRpm;
+
+    // Not feeding yet: waits for the tighter start threshold.
+    assertFalse(HubMath.shouldFeed(false, start - 1.0, target));
+    assertTrue(HubMath.shouldFeed(false, start, target));
+
+    // Feeding: a dip between the two thresholds does not stop it...
+    assertTrue(HubMath.shouldFeed(true, start - 1.0, target));
+    assertTrue(HubMath.shouldFeed(true, stop, target));
+
+    // ...but falling below the stop threshold does, and then it needs the start threshold again.
+    assertFalse(HubMath.shouldFeed(true, stop - 1.0, target));
+    assertFalse(HubMath.shouldFeed(false, stop + 1.0, target));
+
+    // A shooter that is off never feeds.
+    assertFalse(HubMath.shouldFeed(true, 3000.0, 0.0));
+  }
+
+  @Test
   void tagOnTheRightTurnsTheRobotRight() {
     // Positive yaw is a tag to the right. Positive swerve rotation is a left turn,
     // so the aim speed has to come back negative.

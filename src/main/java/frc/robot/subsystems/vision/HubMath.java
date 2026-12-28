@@ -200,6 +200,29 @@ public final class HubMath {
   }
 
   /**
+   * Whether to feed this loop, with hysteresis: feeding starts once the shooter is within
+   * kShooterReadyToleranceRpm of {@code targetRpm} (see {@link #shooterHasReachedRpm}), and once
+   * started it keeps going until the shooter drops more than kShooterFeedDropToleranceRpm below
+   * it. So the short dip each fuel causes going through does not stop and restart the feed.
+   *
+   * @param wasFeeding whether this shot was feeding last loop
+   * @param measuredRpm the shooter speed the motor reports now, rotations per minute
+   * @param targetRpm the speed the shooter was told to run at, rotations per minute (0 = off)
+   * @return true to feed this loop
+   */
+  public static boolean shouldFeed(boolean wasFeeding, double measuredRpm, double targetRpm) {
+    // Which threshold applies: the looser stop threshold while already feeding, the tighter
+    // start threshold otherwise. A shooter that is off (target 0) never feeds.
+    if (targetRpm <= 0) {
+      return false;
+    }
+    if (wasFeeding) {
+      return measuredRpm >= targetRpm - kShooterFeedDropToleranceRpm;
+    }
+    return shooterHasReachedRpm(measuredRpm, targetRpm);
+  }
+
+  /**
    * How far off center the hub is, after kAimOffsetDegrees. Positive means the hub is to the
    * right of where we want it.
    */

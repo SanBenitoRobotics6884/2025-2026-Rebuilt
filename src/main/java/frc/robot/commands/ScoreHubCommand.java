@@ -79,6 +79,7 @@ public class ScoreHubCommand extends Command {
   private final double slowScale;
   private final BooleanSupplier feedButton;  // True while the driver asks to feed (B), at any wheel speed.
   private final Timer shotTimer = new Timer();  // Time since the trigger was pulled, for the stow delay.
+  private boolean feedingAtSpeed;  // Fed last loop because the shooter was at speed (not B); for the feed hysteresis.
 
   // Same field-centric drive the driver uses, except rotation is our aim speed and not the stick.
   // Rotational deadband stays at 0. That deadband is for stick noise, and it would also eat the
@@ -149,6 +150,9 @@ public class ScoreHubCommand extends Command {
   public void initialize() {
     // Time the stow delay from here. execute() starts the stow once it has passed.
     shotTimer.restart();
+
+    // Every shot starts not feeding, so the first fuel waits for the tighter start threshold.
+    feedingAtSpeed = false;
   }
 
   @Override
@@ -209,14 +213,16 @@ public class ScoreHubCommand extends Command {
     }
 
     // Start the wheels now; they will not be at that speed yet. Feed only once they have reached
-    // it. The wheels are heavy, and feeding during the climb throws the ball short.
+    // it. The wheels are heavy, and feeding during the climb throws the ball short. Once feeding,
+    // keep going through the small dip each fuel causes (HubMath.shouldFeed's hysteresis).
     boolean atTargetRpm = false;
     if (targetRpm > 0) {
       outtake.setShooterRpm(targetRpm);
-      atTargetRpm = HubMath.shooterHasReachedRpm(outtake.getShooterRpm(), targetRpm);
+      atTargetRpm = HubMath.shouldFeed(feedingAtSpeed, outtake.getShooterRpm(), targetRpm);
     } else {
       outtake.stopShooter();
     }
+    feedingAtSpeed = atTargetRpm;
     // Feed once the wheels are at speed, or any time the feed button (B) is held. The storage
     // rollers run with the indexer, so balls keep coming to it while it feeds.
     boolean feeding = atTargetRpm || feedButton.getAsBoolean();

@@ -512,6 +512,16 @@ public final class Constants {
     public static final double kShooterReadyToleranceRpm = 100.0;
 
     /**
+     * Once feeding has started, it keeps going until the shooter falls more than this many RPM
+     * below the target (and starts again at kShooterReadyToleranceRpm). Each fuel going through
+     * pulls the shooter down 100-400 RPM; with a single 100 RPM threshold the feed stopped and
+     * restarted up to 24 times in 13 s (2026-12-27), bunching the fuel at the indexer between
+     * restarts, which looked to cause some of the jams. Bigger means a steadier feed; smaller means
+     * every fuel leaves closer to the target speed.
+     */
+    public static final double kShooterFeedDropToleranceRpm = 500.0;
+
+    /**
      * How long we keep using the last hub picture after the camera misses a frame. The Limelight
      * is slower than the robot loop, so throwing the picture away immediately would pulse the
      * shooter off and on. Make it long enough to cover a few missed frames.
